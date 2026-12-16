@@ -1,0 +1,4 @@
+body { margin: 0; font: 1.125rem/1.6 system-ui, sans-serif; background: #edf5ff; color: #17365d; }
+main { max-width: 32rem; margin: 10vh auto; padding: 2rem; }
+a { color: #124d98; padding-block: .75rem; }
+#ko:not(:target), #ko:target ~ #en { display: none; }

@@ -1,0 +1,10 @@
+{
+  "productName": "HyperSky",
+  "identifier": "com.hypercape.hypersky",
+  "build": { "frontendDist": "../web" },
+  "app": {
+    "windows": [{ "title": "HyperSky" }],
+    "security": { "csp": "default-src 'self'; connect-src 'none'; object-src 'none'" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}
