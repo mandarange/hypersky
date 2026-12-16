@@ -18,8 +18,4 @@ jobs:
           path: |
             apps/web/index.html
             apps/web/preview.css
-            apps/web/symbol.svg
-            apps/web/reverse.svg
-            apps/web/16x16.png
-            apps/web/32x32.png
           retention-days: 1
