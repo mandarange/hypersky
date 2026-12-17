@@ -2,7 +2,7 @@ name: Synthetic discovery checks
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, main]
 
 permissions:
   contents: read
@@ -26,3 +26,33 @@ jobs:
         run: cargo test --locked -p hypersky-mock
       - name: Test web localization contract
         run: node --test tests/frontend/web-i18n.test.mjs
+
+  host-s07:
+    name: S-07 Host Contract
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify native host and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64"
+          test "$(rustc -vV | awk '/host:/{print $2}')" = "aarch64-apple-darwin"
+          test -f Cargo.toml
+          if ! grep -Fq 'crates/host-check' Cargo.toml; then
+            echo 'S-07 Host Contract: host package is not implemented in this CI-only PR; fail closed.' >&2
+            exit 1
+          fi
+          test -f crates/host-check/Cargo.toml
+          test -f crates/host-check/src/lib.rs
+      - name: Validate host package metadata
+        run: cargo metadata --locked --no-deps --format-version 1 --manifest-path Cargo.toml
+      - name: List S-07 host tests
+        run: cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --list
+      - name: Run S-07 host contract
+        run: cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --test-threads=1
