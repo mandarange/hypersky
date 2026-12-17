@@ -21,18 +21,18 @@ fn m09() {
         let key = db.original(1, sample(Send));
         let mut s = Supervisor::with_receipt(fault).with_journal(&db);
         let j = start(&mut s, Send, key);
-        assert!(!s.commit(j.id, Some(j.preview), true));
+        assert!(!s.commit(j, Some(j.preview), true));
         assert!(s.approve(j));
-        assert!(s.commit(j.id, Some(j.preview), true));
+        assert!(s.commit(j, Some(j.preview), true));
         assert!(s.audit().ends_with(&[(j.id, event), (j.id, Cleaned)]));
         assert!(!s.try_backup(j));
-        assert!(!s.commit(j.id, Some(j.preview), true));
+        assert!(!s.commit(j, Some(j.preview), true));
         for _ in 0..2 {
             let fresh = start(&mut s, Send, key);
             assert!(!s.try_backup(fresh));
             assert!(!s.approve(j));
             assert!(s.approve(fresh));
-            assert!(!s.commit(fresh.id, Some(fresh.preview), true));
+            assert!(!s.commit(fresh, Some(fresh.preview), true));
             assert!(s.audit().contains(&(fresh.id, Blocked)));
         }
         assert_eq!(s.inputs(), &[j.id]);
@@ -47,7 +47,7 @@ fn fresh_backup_control() {
     assert!(s.try_backup(j));
     assert!(!s.try_backup(j));
     assert_eq!(s.backup_calls(), &[j.id]);
-    assert!(!s.commit(j.id, Some(j.preview), true));
+    assert!(!s.commit(j, Some(j.preview), true));
     assert!(s.inputs().is_empty());
 }
 #[test]
@@ -62,9 +62,9 @@ fn m10() {
         assert!(s.approve(j));
         assert!(!s.approve(j));
         let observed = if changed { other.preview } else { j.preview };
-        assert_eq!(s.commit(j.id, Some(observed), true), !changed);
+        assert_eq!(s.commit(j, Some(observed), true), !changed);
         assert!(!s.approve(j));
-        assert!(!s.commit(j.id, Some(j.preview), true));
+        assert!(!s.commit(j, Some(j.preview), true));
         assert_eq!(s.inputs().len(), usize::from(!changed));
     }
 }

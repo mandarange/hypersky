@@ -187,7 +187,8 @@ impl Supervisor {
         &self.mock_inputs
     }
 
-    pub fn submit(&mut self, priority: Priority, preview: Preview) -> Result<u64, Reject> {
+    /// Keep this job for cancellation before start.
+    pub fn submit(&mut self, priority: Priority, preview: Preview) -> Result<Job, Reject> {
         self.submit_intent(priority, preview, None)
     }
     pub fn submit_intent(
@@ -195,7 +196,7 @@ impl Supervisor {
         priority: Priority,
         preview: Preview,
         intent: Option<Intent>,
-    ) -> Result<u64, Reject> {
+    ) -> Result<Job, Reject> {
         if self.stopped {
             return Err(Reject::Stopped);
         }
@@ -212,19 +213,20 @@ impl Supervisor {
         if priority == Priority::P0 {
             if let Some(job) = self.active {
                 if job.priority != Priority::P0 {
-                    self.cancel(job.id);
+                    self.cancel(job);
                 }
             }
         }
-        self.queue.push(Job {
+        let job = Job {
             intent,
             session: self.session,
             id,
             priority,
             preview,
-        });
+        };
+        self.queue.push(job);
         self.audit.push((id, Event::Queued));
-        Ok(id)
+        Ok(job)
     }
 
     pub fn start(&mut self) -> Option<Job> {
@@ -290,21 +292,21 @@ impl Supervisor {
         self.audit.push((id, Event::Cleaned));
     }
 
-    pub fn commit(&mut self, id: u64, observed: Option<Preview>, permitted: bool) -> bool {
+    pub fn commit(&mut self, command: Job, observed: Option<Preview>, permitted: bool) -> bool {
         let Some(job) = self.active else {
             return false;
         };
-        if self.stopped || job.id != id || self.waiting {
+        if self.stopped || job != command || self.waiting {
             return false;
         }
         let sending = job.preview.action == Action::Send;
         // Reserve only after final revalidation and before recording a mock input.
         if !permitted || observed != Some(job.preview) || (sending && !self.ready(job, true)) {
-            self.finish(id, Event::Blocked);
+            self.finish(job.id, Event::Blocked);
             return false;
         }
         if job.preview.action != Action::Read {
-            self.mock_inputs.push(id);
+            self.mock_inputs.push(job.id);
         }
         let outcome = if sending {
             match self.receipt {
@@ -326,18 +328,18 @@ impl Supervisor {
         } else {
             Event::Done
         };
-        self.finish(id, outcome);
+        self.finish(job.id, outcome);
         true
     }
 
-    pub fn cancel(&mut self, id: u64) -> bool {
-        if self.active.map(|job| job.id) == Some(id) {
-            self.finish(id, Event::Cancelled);
+    pub fn cancel(&mut self, command: Job) -> bool {
+        if self.active == Some(command) {
+            self.finish(command.id, Event::Cancelled);
             return true;
         }
-        if let Some(index) = self.queue.iter().position(|job| job.id == id) {
+        if let Some(index) = self.queue.iter().position(|job| *job == command) {
             self.queue.remove(index);
-            self.audit.push((id, Event::Cancelled));
+            self.audit.push((command.id, Event::Cancelled));
             return true;
         }
         false
