@@ -53,6 +53,47 @@ jobs:
       - name: Validate host package metadata
         run: cargo metadata --locked --no-deps --format-version 1 --manifest-path Cargo.toml
       - name: List S-07 host tests
-        run: cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --list
+        run: |
+          set -euo pipefail
+          cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --list | tee /tmp/s07-list.log
+          python3 - <<'PY'
+          from pathlib import Path
+          required = {
+              'owner_thread_constructs_supervisor',
+              'stop_flag_preempts_full_inbox',
+              'stop_flag_blocks_commit_before_effect',
+              'channel_disconnect_fails_closed',
+              'shutdown_closes_active_work',
+              'timeout_does_not_retry',
+              'owner_failure_does_not_restart',
+              'closed_values_keep_ports_separate',
+          }
+          listed = {line.split(':', 1)[0] for line in Path('/tmp/s07-list.log').read_text().splitlines() if ': test' in line}
+          if len(listed) != sum(': test' in line for line in Path('/tmp/s07-list.log').read_text().splitlines()):
+              raise SystemExit('duplicate or malformed S-07 test listing')
+          if not required <= listed or len(listed) < 8:
+              raise SystemExit(f'S-07 required tests missing: {sorted(required - listed)}')
+          PY
       - name: Run S-07 host contract
-        run: cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --test-threads=1
+        run: |
+          set -euo pipefail
+          cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --test-threads=1 | tee /tmp/s07-run.log
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/s07-run.log').read_text()
+          required = {
+              'owner_thread_constructs_supervisor',
+              'stop_flag_preempts_full_inbox',
+              'stop_flag_blocks_commit_before_effect',
+              'channel_disconnect_fails_closed',
+              'shutdown_closes_active_work',
+              'timeout_does_not_retry',
+              'owner_failure_does_not_restart',
+              'closed_values_keep_ports_separate',
+          }
+          passed = {line.split('test ', 1)[1].split(' ... ok', 1)[0] for line in text.splitlines() if line.startswith('test ') and line.endswith(' ... ok')}
+          if not required <= passed or len(passed) < 8:
+              raise SystemExit(f'S-07 required tests did not pass: {sorted(required - passed)}')
+          if 'test result: ok.' not in text or '0 failed' not in text or '0 ignored' not in text:
+              raise SystemExit('S-07 libtest summary is incomplete or non-passing')
+          PY
