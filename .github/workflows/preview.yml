@@ -17,5 +17,6 @@ jobs:
           name: hypersky-preview
           path: |
             apps/web/index.html
+            apps/web/i18n.js
             apps/web/preview.css
           retention-days: 1

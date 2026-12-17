@@ -7,6 +7,10 @@ const web = new URL('../../apps/web/', import.meta.url);
 const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = ['title', 'notice', 'language', 'draft', 'summary'];
+const staticCopy = {
+  en: ['Text only', 'This preview does not read your screen or control your computer.'],
+  ko: ['텍스트 전용', '미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.'],
+};
 
 // Check both static sections against the same contract, even if both lose a key.
 function catalog(source, lang) {
@@ -25,6 +29,7 @@ function catalog(source, lang) {
     assert.doesNotMatch(text.replace(/\{\w+\}/g, ''), /[{}]/);
   }
   assert.equal(entries.size, keys.length);
+  assert.deepEqual([entries.get('title'), entries.get('notice')], staticCopy[lang], `${lang}: static copy`);
   return entries;
 }
 
@@ -40,6 +45,11 @@ for (const lang of ['en', 'ko']) {
 }
 
 test('static links and one shared editor', () => {
+  // Only the brand and language switcher have text outside the two catalogs.
+  const body = html.match(/<body[^>]*>(.*?)<\/body>/s)[1];
+  const unkeyed = body.replace(/ data-key="[^"]+">[^<]*/g, '>')
+    .split(/<[^>]+>/).map(text => text.trim()).filter(Boolean);
+  assert.deepEqual(unkeyed, ['HyperSky', 'English', '·', '한국어'], 'unexpected unkeyed text');
   assert.match(html, /<script defer src="i18n\.js"><\/script>/);
   assert.match(html, /script-src 'self'/);
   assert.equal(html.match(/<textarea/g)?.length, 1);
