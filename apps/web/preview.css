@@ -3,7 +3,12 @@ main { max-width: 32rem; margin: 10vh auto; padding: 2rem; }
 h1 { display: flex; align-items: center; gap: .15em; color: #10294f; font-size: clamp(1.5rem, 7vw, 2.25rem); letter-spacing: -.035em; }
 h1 img { display: block; width: 1.35em; height: auto; margin-inline-start: -.18em; }
 a { color: #124d98; padding-block: .75rem; }
+nav a[aria-current="page"] { font-weight: bold; text-decoration: underline double; text-underline-offset: .2em; }
+@media (forced-colors: active) {
+  nav a[aria-current="page"] { border-bottom: .2em double LinkText; }
+}
 #ko:not(:target), #ko:target ~ #en { display: none; }
+textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; resize: vertical; }
 @media (prefers-color-scheme: dark) {
   body { background: #0b182b; color: #f2f7ff; }
   h1 { color: #dbeeff; }

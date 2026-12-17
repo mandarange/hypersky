@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const web = new URL('../../apps/web/', import.meta.url);
+const html = readFileSync(new URL('index.html', web), 'utf8');
+const script = readFileSync(new URL('i18n.js', web), 'utf8');
+const keys = ['title', 'notice', 'language', 'draft', 'summary'];
+
+// Check both static sections against the same contract, even if both lose a key.
+function catalog(source, lang) {
+  const section = source.match(new RegExp(`<section id="${lang}" lang="${lang}"[^>]*>(.*?)</section>`, 's'));
+  assert.ok(section, lang);
+  const entries = new Map();
+  for (const [, key, value] of section[1].matchAll(/data-key="([^"]+)">([^<]*)</g)) {
+    assert.ok(!entries.has(key), `${lang}.${key}: duplicate`);
+    entries.set(key, value);
+  }
+  for (const key of keys) {
+    const text = entries.get(key);
+    assert.ok(text?.trim(), `${lang}.${key}: missing`);
+    const slots = text.match(/\{\w+\}/g) ?? [];
+    assert.deepEqual(slots.sort(), key === 'summary' ? ['{count}', '{date}'] : [], `${lang}.${key}: placeholders`);
+    assert.doesNotMatch(text.replace(/\{\w+\}/g, ''), /[{}]/);
+  }
+  assert.equal(entries.size, keys.length);
+  return entries;
+}
+
+for (const lang of ['en', 'ko']) {
+  test(`${lang}: all keys and placeholders`, () => {
+    catalog(html, lang);
+    for (const key of keys) {
+      const missing = html.replaceAll(`data-key="${key}"`, '');
+      assert.throws(() => catalog(missing, lang), { message: `${lang}.${key}: missing` });
+    }
+    assert.throws(() => catalog(html.replaceAll('{count}', '{date}'), lang), /placeholders/);
+  });
+}
+
+test('static links and one shared editor', () => {
+  assert.match(html, /<script defer src="i18n\.js"><\/script>/);
+  assert.match(html, /script-src 'self'/);
+  assert.equal(html.match(/<textarea/g)?.length, 1);
+  assert.match(html, /<div id="editor" hidden>\s*<label for="draft"><\/label>\s*<textarea id="draft"/);
+  assert.ok(html.lastIndexOf('</section>') < html.indexOf('<textarea'));
+  assert.match(html, /<small id="summary">/);
+  for (const lang of ['en', 'ko']) assert.ok(html.includes(`href="#${lang}" lang="${lang}"`));
+});
+
+function page(hash, intl = Intl) {
+    const draft = { value: '' }, label = {}, summary = {}, editor = { hidden: true };
+    const nav = { setAttribute(name, value) { this[name] = value; } };
+    const nodes = { '#draft': draft, '#summary': summary, '#editor': editor, 'label[for="draft"]': label, nav };
+    for (const lang of ['en', 'ko']) {
+      const messages = catalog(html, lang);
+      nodes[`nav a[href="#${lang}"]`] = {
+        setAttribute: nav.setAttribute, removeAttribute(name) { delete this[name]; },
+      };
+      nodes['#' + lang] = { focus() { document.activeElement = this; }, querySelector(selector) {
+        return { textContent: messages.get(selector.match(/^\[data-key="(\w+)"\]$/)[1]) };
+      } };
+    }
+    const document = { documentElement: {}, querySelector: selector => nodes[selector] };
+    const location = { hash }, events = {};
+    const window = { addEventListener(name, fn) { events[name] = fn; } };
+    const Date = { now: () => 1735689600000 };
+    document.body = {};
+    document.activeElement = document.body;
+    runInNewContext(script, { document, location, window, Date, Intl: intl });
+    return { document, location, events, draft, label, summary, editor, nav, nodes };
+}
+
+for (const hash of ['', '#ko']) {
+  test(`initial ${hash || 'default'}, hash navigation and input`, () => {
+    const { document, location, events, draft, label, summary, editor, nav } = page(hash);
+    assert.equal(editor.hidden, false);
+    assert.equal(document.documentElement.lang, hash ? 'ko' : 'en');
+    assert.match(summary.textContent, /: 0$/);
+    const original = '  계획 A\n' + '😀'.repeat(1234) + '  ';
+    draft.value = original;
+    draft.oninput();
+    for (const next of ['#ko', '#en', '#ko', '']) {
+      location.hash = next;
+      events.hashchange();
+      const ko = next === '#ko';
+      assert.equal(document.documentElement.lang, ko ? 'ko' : 'en');
+      assert.equal(nav['aria-label'], ko ? '언어' : 'Language');
+      assert.equal(label.textContent, ko ? '초안' : 'Draft');
+      assert.equal(draft.value, original);
+      assert.equal(summary.textContent, ko ? '2025년 1월 1일 · 글자 수: 1,243' : 'January 1, 2025 · Characters: 1,243');
+    }
+  });
+
+  test(`${hash || 'default'}: current link and history focus`, () => {
+    const { document, nodes, events, location, draft } = page(hash);
+    const link = lang => nodes[`nav a[href="#${lang}"]`];
+    assert.equal(document.activeElement, document.body);
+    assert.equal(link(hash ? 'ko' : 'en')['aria-current'], 'page');
+    assert.equal(link(hash ? 'en' : 'ko')['aria-current'], undefined);
+    for (const next of ['#ko', '#en', '#ko', '']) {
+      location.hash = next;
+      const lang = next === '#ko' ? 'ko' : 'en';
+      const other = lang === 'ko' ? 'en' : 'ko';
+      for (const active of [document.body, nodes['#' + other], draft, link(other)]) {
+        document.activeElement = active;
+        draft.value = '  계획 A\n👨‍👩‍👧';
+        draft.selectionStart = 2;
+        draft.selectionEnd = 6;
+        events.hashchange();
+        assert.equal(link(lang)['aria-current'], 'page');
+        assert.equal(link(other)['aria-current'], undefined);
+        assert.equal(document.activeElement, active === draft || active === link(other) ? active : nodes['#' + lang]);
+        assert.deepEqual([draft.selectionStart, draft.selectionEnd, draft.value], [2, 6, '  계획 A\n👨‍👩‍👧']);
+      }
+    }
+  });
+
+  test(`${hash || 'default'}: graphemes and whitespace`, () => {
+    const { draft, summary } = page(hash);
+    for (const [text, n] of [['👨‍👩‍👧', 1], ['e\u0301', 1], ['\u1112\u1161\u11ab', 1], [' \n\t', 3], [' 👨‍👩‍👧e\u0301한\n', 5]]) {
+      draft.value = text;
+      draft.oninput();
+      assert.ok(summary.textContent.endsWith(': ' + n), summary.textContent);
+      assert.equal(draft.value, text);
+    }
+  });
+}
+
+test('no Segmenter: localized date only, editing and navigation still work', () => {
+  const { draft, summary, location, events } = page('', { DateTimeFormat: Intl.DateTimeFormat, NumberFormat: Intl.NumberFormat });
+  draft.value = '👨‍👩‍👧';
+  draft.oninput();
+  assert.equal(summary.textContent, 'January 1, 2025');
+  location.hash = '#ko';
+  events.hashchange();
+  assert.equal(summary.textContent, '2025년 1월 1일');
+  assert.equal(draft.value, '👨‍👩‍👧');
+});
+
+test('non-color current link styles including forced colors', () => {
+  const css = readFileSync(new URL('preview.css', web), 'utf8');
+  assert.match(css, /nav a\[aria-current="page"\] \{[^}]*underline double/);
+  assert.match(css, /@media \(forced-colors: active\) \{\s*nav a\[aria-current="page"\] \{[^}]*double LinkText/);
+});
+
+test('UTC midnight stays January 1 across different local dates', () => {
+  const previous = process.env.TZ;
+  try {
+    for (const [zone, localDay] of [['America/Los_Angeles', 31], ['Asia/Seoul', 1]]) {
+      process.env.TZ = zone;
+      assert.equal(new Date(1735689600000).getDate(), localDay);
+      const { location, events, summary } = page('');
+      assert.equal(summary.textContent, 'January 1, 2025 · Characters: 0');
+      location.hash = '#ko';
+      events.hashchange();
+      assert.equal(summary.textContent, '2025년 1월 1일 · 글자 수: 0');
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});

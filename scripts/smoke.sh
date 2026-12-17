@@ -17,9 +17,15 @@ grep -Fq 'srcset="reverse.svg"' index.html
 if grep -Ei '(href|<script|<foreignObject|url\(|@import|on[a-z]+=)' symbol.svg reverse.svg; then
   exit 1
 fi
-# Exempt only the two exact local references, then reject any remaining image sources.
-if sed -e 's/ src="symbol\.svg"//g' -e 's/ srcset="reverse\.svg"//g' index.html preview.css |
+# Allow one local script and the two local logo references only.
+test -s i18n.js && test ! -L i18n.js || exit 1
+test "$(grep -Fxc '  <script defer src="i18n.js"></script>' index.html)" = 1
+if sed -e '/^  <script defer src="i18n\.js"><\/script>$/d' \
+  -e 's/ src="symbol\.svg"//g' -e 's/ srcset="reverse\.svg"//g' index.html preview.css |
   grep -Ei '(<script|<form|<iframe|src(set)?([[:space:]]*=|[[:space:]]*$)|https?:|//|@import|url\(|실패|오류|no_data)'; then
+  exit 1
+fi
+if grep -Ei 'https?:|fetch\(|XMLHttpRequest|WebSocket|sendBeacon|실패|오류|no_data' i18n.js; then
   exit 1
 fi
 echo 'Offline preview smoke passed'
