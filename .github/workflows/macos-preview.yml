@@ -66,7 +66,7 @@ jobs:
           cargo tauri build --target aarch64-apple-darwin --bundles app --no-sign -- --locked
           git diff --exit-code HEAD -- ../../Cargo.lock
 
-      - name: Check bundle, round-trip ZIP and record provenance
+      - name: Inspect unsigned bundle, sign ad hoc and verify before and after ZIP
         run: |
           set -eu
           bundle="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/macos"
@@ -84,7 +84,7 @@ jobs:
           def read(*args):
               return subprocess.check_output(args, text=True).strip()
 
-          def inspect(root):
+          def inspect(root, *, signed):
               app = root / 'HyperSky.app'
               require(list(root.iterdir()) == [app] and not app.is_symlink())
               entries = list(app.rglob('*'))
@@ -99,23 +99,44 @@ jobs:
               require(len(icons) == 1)
               expected = {app / 'Contents', app / 'Contents/MacOS', app / 'Contents/Resources',
                           app / 'Contents/Info.plist', exe, icons[0]}
+              files = [exe, icons[0], app / 'Contents/Info.plist']
+              if signed:
+                  seal = app / 'Contents/_CodeSignature/CodeResources'
+                  expected.update({seal.parent, seal})
+                  files.append(seal)
               require(set(entries) == expected and os.access(exe, os.X_OK))
-              for p in (exe, icons[0], app / 'Contents/Info.plist'):
+              for p in files:
                   require(p.is_file() and p.stat().st_size > 0)
                   require(not re.search(rb'/Users/[^/\s]+/|/private/var/folders/|BEGIN [A-Z ]*PRIVATE KEY|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{20,}', p.read_bytes()))
               require('Mach-O' in read('file', '-b', exe) and read('lipo', '-archs', exe) == 'arm64')
               libs = read('otool', '-L', exe).splitlines()[1:]
               require(libs and all(s.strip().startswith(('/System/Library/', '/usr/lib/')) for s in libs))
-              sig = subprocess.run(['codesign', '-dv', '--verbose=4', exe], capture_output=True, text=True)
+              target = app if signed else exe
+              sig = subprocess.run(['/usr/bin/codesign', '-dv', '--verbose=4', target],
+                                   capture_output=True, text=True)
               if sig.returncode == 0:
-                  require('Signature=adhoc' in sig.stderr and 'Authority=' not in sig.stderr)
-                  print('Linker ad hoc signature only')
+                  lines = sig.stderr.splitlines()
+                  require('Signature=adhoc' in lines and 'Authority=' not in sig.stderr)
+                  require(not subprocess.check_output(['/usr/bin/codesign', '-d', '--entitlements', '-', target]))
+                  if signed:
+                      require('Identifier=com.mandarange.hypersky' in lines)
+                      require('TeamIdentifier=not set' in lines)
+                      read('/usr/bin/codesign', '--verify', '--strict', app)
+                      print('Verified ad hoc app bundle')
+                  else:
+                      # Verify the linker signature without treating the unsealed app as signed.
+                      import shutil, tempfile
+                      with tempfile.TemporaryDirectory() as tmp:
+                          standalone = shutil.copyfile(exe, Path(tmp) / name)
+                          read('/usr/bin/codesign', '--verify', standalone)
               else:
-                  require('not signed at all' in sig.stderr)
-                  print('Unsigned executable')
+                  require(not signed and 'not signed at all' in sig.stderr)
               return app
 
-          source = inspect(Path(sys.argv[1]))
+          root = Path(sys.argv[1])
+          source = inspect(root, signed=False)
+          read('/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', source)
+          inspect(root, signed=True)
           archive = 'HyperSky-macos-arm64.zip'
           read('ditto', '-c', '-k', '--norsrc', '--keepParent', source, archive)
           with zipfile.ZipFile(archive) as z:
@@ -124,11 +145,12 @@ jobs:
           unpack = Path(os.environ['RUNNER_TEMP']) / 'unpacked'
           unpack.mkdir()
           read('ditto', '-x', '-k', archive, unpack)
-          read('diff', '-rq', source, inspect(unpack))
+          read('diff', '-rq', source, inspect(unpack, signed=True))
           PY
           {
             shasum -a 256 HyperSky-macos-arm64.zip
             printf 'source=%s\nrun=%s\n' "$SOURCE_SHA" "$GITHUB_RUN_ID"
+            printf '%s\n' 'signature=ad-hoc' 'notarized=false'
             sw_vers -productVersion
             rustc -vV
             xcodebuild -version
