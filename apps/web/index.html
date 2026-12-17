@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>HyperSky</title>
+  <script defer src="i18n.js"></script>
   <link rel="icon" type="image/png" sizes="16x16" href="16x16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="32x32.png">
   <link rel="stylesheet" href="preview.css">
@@ -18,15 +19,26 @@
       </picture>
       HyperSky
     </h1>
-    <nav aria-label="Language / 언어"><a href="#en">English</a> · <a href="#ko" lang="ko">한국어</a></nav>
+    <nav aria-label="Language / 언어"><a href="#en" lang="en">English</a> · <a href="#ko" lang="ko">한국어</a></nav>
     <section id="ko" lang="ko" tabindex="-1">
-      <h2>텍스트 전용</h2>
-      <p>미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.</p>
+      <h2 data-key="title">텍스트 전용</h2>
+      <p data-key="notice">미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.</p>
+      <span hidden data-key="language">언어</span>
+      <span hidden data-key="draft">초안</span>
+      <span hidden data-key="summary">{date} · 글자 수: {count}</span>
     </section>
     <section id="en" lang="en" tabindex="-1">
-      <h2>Text only</h2>
-      <p>This preview does not read your screen or control your computer.</p>
+      <h2 data-key="title">Text only</h2>
+      <p data-key="notice">This preview does not read your screen or control your computer.</p>
+      <span hidden data-key="language">Language</span>
+      <span hidden data-key="draft">Draft</span>
+      <span hidden data-key="summary">{date} · Characters: {count}</span>
     </section>
+    <div id="editor" hidden>
+      <label for="draft"></label>
+      <textarea id="draft" rows="3" autocomplete="off" spellcheck="false"></textarea>
+      <small id="summary"></small>
+    </div>
   </main>
 </body>
 </html>
