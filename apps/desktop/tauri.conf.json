@@ -1,6 +1,6 @@
 {
   "productName": "HyperSky",
-  "identifier": "com.hypercape.hypersky",
+  "identifier": "com.mandarange.hypersky",
   "build": { "frontendDist": "../web" },
   "app": {
     "windows": [{ "title": "HyperSky" }],
