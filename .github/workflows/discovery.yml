@@ -22,3 +22,5 @@ jobs:
           persist-credentials: false
       - name: Validate synthetic cases and reject mutations
         run: python3 -I -S -O tests/discovery/check.py
+      - name: Test Rust mock supervisor
+        run: cargo test --locked -p hypersky-mock
