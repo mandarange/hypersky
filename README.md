@@ -1,5 +1,27 @@
-# Hypersky
+# HyperSky
 
-기본 브랜치는 `dev`입니다. 최신 `origin/dev`에서 작업 브랜치를 만들고 PR로 변경을 제안합니다.
+[한국어](README.ko.md)
 
-`main`에는 사용자 승인을 받은 PR만 병합합니다. 직접 푸시와 강제 푸시는 금지합니다.
+HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows a short message in English or Korean and follows your system’s light or dark theme. It does not capture the screen, send keyboard or mouse input, or run automation.
+
+## Try the preview
+
+1. Keep the entire [apps/web](apps/web/) directory together. Open `apps/web/index.html` from your local copy in a browser. No build or server is required.
+2. The page starts in English. Choose **한국어** to see **텍스트 전용**, then **English** to return to **Text only**.
+3. Change the system color scheme. The header symbol and text should stay visible against both backgrounds.
+
+## Check locally
+
+From the repository root, run the static check with a POSIX shell, `grep` and `sed`:
+
+```sh
+sh scripts/smoke.sh
+```
+
+Expected output: `Offline preview smoke passed`. This checks files and references, not rendering. For desktop build and test commands, see [Contributing](CONTRIBUTING.md). Local build checks cover Apple Silicon macOS. Windows and Linux runtime behavior and installers are unverified. Application bundling is disabled in the current configuration.
+
+## Security and license
+
+Read the [security policy](SECURITY.md) before sharing a security concern. The [MIT License](LICENSE) allows modification and commercial use of the software and associated documentation. Dependencies retain their own licenses.
+
+The HyperSky name and F2 logo are outside the MIT License. You may fork the repository as is and use the unchanged brand to introduce HyperSky. Altering the brand or using it in a modified or commercial app requires permission. See the [brand terms](TRADEMARK.md).
