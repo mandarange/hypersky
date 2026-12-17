@@ -17,7 +17,7 @@ fn replay_and_explicit_distinct_intent() {
         let mut first = Supervisor::with_receipt(fault).with_journal(&db);
         let old = begin(&mut first, Some(key));
         assert!(first.approve(old));
-        assert!(first.commit(old.id, Some(V), true));
+        assert!(first.commit(old, Some(V), true));
         assert_eq!(first.inputs(), &[old.id]);
         drop(first);
         let host = db.clone();
@@ -31,7 +31,7 @@ fn replay_and_explicit_distinct_intent() {
             let j = begin(&mut s, replay);
             assert!(!s.try_backup(j));
             assert!(s.approve(j));
-            assert!(!s.commit(j.id, Some(V), true));
+            assert!(!s.commit(j, Some(V), true));
         }
         assert!(host.original(11, V).is_none());
         assert!(s.inputs().is_empty() && s.backup_calls().is_empty());
@@ -41,9 +41,9 @@ fn replay_and_explicit_distinct_intent() {
         assert!(host.retry(Some(10), Some(other), V).is_none());
         let j = begin(&mut s, Some(other));
         assert!(!s.approve(old));
-        assert!(!s.commit(j.id, Some(V), true));
+        assert!(!s.commit(j, Some(V), true));
         assert!(s.approve(j));
-        assert!(s.commit(j.id, Some(V), true));
+        assert!(s.commit(j, Some(V), true));
         assert_eq!(s.inputs(), &[j.id]);
         assert!(host.original(11, V).is_none());
     }
@@ -70,7 +70,7 @@ fn ambiguous_retry_never_allocates() {
         let j = begin(&mut s, k);
         assert!(!s.try_backup(j));
         assert!(s.approve(j));
-        assert!(!s.commit(j.id, Some(V), true));
+        assert!(!s.commit(j, Some(V), true));
     }
     assert!(s.inputs().is_empty() && s.backup_calls().is_empty());
     assert!(db.original(11, changed).is_some());
@@ -81,7 +81,7 @@ fn replay_cannot_refresh_generation() {
     let k = db.original(10, V);
     let mut s = Supervisor::with_receipt(Receipt::Disconnected).with_journal(&db);
     let j = begin(&mut s, k);
-    assert!(s.approve(j) && s.commit(j.id, Some(V), true));
+    assert!(s.approve(j) && s.commit(j, Some(V), true));
     let next = db.reconcile(j, Finding::NotExecuted).unwrap();
     assert!(db.original(10, V).is_none());
     assert!(db.distinct_user_request(10, V).is_none());

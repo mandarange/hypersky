@@ -16,7 +16,7 @@ fn configured(v: Preview) -> Supervisor {
 fn begin(s: &mut Supervisor, v: Preview) -> Job {
     let id = s.submit(P1, v).unwrap();
     let j = s.start().unwrap();
-    assert_eq!(j.id, id);
+    assert_eq!(j, id);
     j
 }
 #[test]
@@ -27,8 +27,8 @@ fn only_exact_b() {
         let j = begin(&mut s, v);
         assert!(!s.approve(j));
         s.advance(29);
-        assert!(s.commit(j.id, Some(v), true));
-        assert!(!s.commit(j.id, Some(v), true));
+        assert!(s.commit(j, Some(v), true));
+        assert!(!s.commit(j, Some(v), true));
         assert_eq!(s.inputs(), &[j.id]);
         assert_eq!(
             s.audit(),
@@ -54,11 +54,11 @@ fn only_exact_b() {
             }),
         ] {
             let j = begin(&mut s, v);
-            assert!(!s.commit(j.id, Some(v), true));
+            assert!(!s.commit(j, Some(v), true));
             assert!(s.audit().contains(&(j.id, Waiting)));
             assert!(s.inputs().is_empty());
             assert!(s.approve(j));
-            assert!(s.commit(j.id, Some(v), true));
+            assert!(s.commit(j, Some(v), true));
         }
     }
 }
@@ -80,7 +80,7 @@ fn forbid_wins() {
             let j = begin(&mut s, w);
             assert!(s.audit().contains(&(j.id, Blocked)));
             assert!(!s.approve(j));
-            assert!(!s.commit(j.id, Some(w), true));
+            assert!(!s.commit(j, Some(w), true));
             assert!(s.inputs().is_empty());
         }
     }
@@ -100,11 +100,11 @@ fn c_requires_each_consent() {
             if let Some(prev) = old {
                 assert!(!s.approve(prev));
             }
-            assert!(!s.commit(j.id, Some(v), true));
+            assert!(!s.commit(j, Some(v), true));
             assert!(s.approve(j));
             assert!(!s.approve(j));
-            assert!(s.commit(j.id, Some(v), true));
-            assert!(!s.commit(j.id, Some(v), true));
+            assert!(s.commit(j, Some(v), true));
+            assert!(!s.commit(j, Some(v), true));
             old = Some(j);
         }
         assert_eq!(s.inputs(), &[1, 2]);
@@ -119,7 +119,7 @@ fn auto_never_bypasses_final_checks() {
             let j = begin(&mut s, v);
             let mut observed = Some(v);
             match k {
-                0 => assert!(s.cancel(j.id)),
+                0 => assert!(s.cancel(j)),
                 1 => s.advance(30),
                 2 => s.stop(),
                 3 => observed = None,
@@ -134,8 +134,8 @@ fn auto_never_bypasses_final_checks() {
                 10 => s.advance(31),
                 _ => (),
             };
-            assert!(!s.commit(j.id, observed, k != 11));
-            assert!(!s.commit(j.id, Some(v), true));
+            assert!(!s.commit(j, observed, k != 11));
+            assert!(!s.commit(j, Some(v), true));
             assert!(s.inputs().is_empty());
         }
     }

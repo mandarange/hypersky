@@ -10,13 +10,47 @@ fn preview(action: Action) -> Preview {
 }
 
 #[test]
+fn commands_are_bound_to_the_queue() {
+    let p = preview(Publish);
+    for lane in [P0, P1, P2] {
+        let foreign = Supervisor::default().submit(lane, p).unwrap();
+        for cancel in [false, true] {
+            let mut s = Supervisor::default();
+            let local = s.submit(lane, p).unwrap();
+            assert_eq!(local.id, foreign.id);
+            assert_ne!(local, foreign);
+            for phase in 0..3 {
+                if phase == 1 {
+                    assert_eq!(s.start(), Some(local));
+                }
+                if phase == 2 {
+                    assert!(s.approve(local));
+                }
+                let before = s.audit().to_vec();
+                assert!(!s.commit(foreign, Some(p), true));
+                assert!(!s.cancel(foreign));
+                assert_eq!(s.audit(), before);
+                assert!(s.inputs().is_empty());
+            }
+            if cancel {
+                assert!(s.cancel(local));
+                assert!(s.inputs().is_empty());
+            } else {
+                assert!(s.commit(local, Some(p), true));
+                assert_eq!(s.inputs(), &[local.id]);
+            }
+        }
+    }
+}
+
+#[test]
 fn priority_fifo_and_queued_cancel() {
     let mut s = Supervisor::default();
     let p = preview(Navigate);
     let ids = [P2, P1, P1, P0, P0].map(|lane| s.submit(lane, p).unwrap());
     assert!(s.cancel(ids[3]));
     for i in [4, 1, 2, 0] {
-        assert_eq!(s.start().unwrap().id, ids[i]);
+        assert_eq!(s.start().unwrap(), ids[i]);
         assert!(s.start().is_none());
         assert!(s.commit(ids[i], Some(p), true));
     }
@@ -31,12 +65,12 @@ fn interrupt_cleans_before_next_start() {
         let old = s.start().unwrap();
         assert!(s.approve(old));
         let next = s.submit(P0, preview(Read)).unwrap();
-        assert_eq!(s.start().unwrap().id, next);
+        assert_eq!(s.start().unwrap(), next);
         assert!(s.audit().ends_with(&[
-            (id, Cancelled),
-            (id, Cleaned),
-            (next, Queued),
-            (next, Started)
+            (id.id, Cancelled),
+            (id.id, Cleaned),
+            (next.id, Queued),
+            (next.id, Started)
         ]));
         assert!(!s.commit(id, Some(old.preview), true));
         assert!(s.commit(next, Some(preview(Read)), true));
@@ -64,7 +98,7 @@ fn approval_is_exact_and_single_use() {
         assert!(!s.approve(job));
         assert!(s.commit(id, Some(p), true));
         assert!(!s.commit(id, Some(p), true));
-        assert_eq!(s.inputs(), &[id]);
+        assert_eq!(s.inputs(), &[id.id]);
     }
 }
 
@@ -75,7 +109,9 @@ fn deny_or_revalidate() {
     let first = s.submit(P1, p).unwrap();
     let denied = s.start().unwrap();
     assert!(s.deny(denied));
-    assert!(s.audit().ends_with(&[(first, Denied), (first, Cleaned)]));
+    assert!(s
+        .audit()
+        .ends_with(&[(first.id, Denied), (first.id, Cleaned)]));
     assert!(!s.commit(first, Some(p), true));
     for (observed, allowed) in [
         (None, true),
@@ -113,7 +149,7 @@ fn deadline_covers_wait_and_commit_without_renewal() {
         s.advance(1);
         assert!(!s.approve(job));
         assert!(!s.commit(id, Some(job.preview), true));
-        assert!(s.audit().ends_with(&[(id, Expired), (id, Cleaned)]));
+        assert!(s.audit().ends_with(&[(id.id, Expired), (id.id, Cleaned)]));
         assert!(s.inputs().is_empty());
     }
 }
@@ -130,13 +166,13 @@ fn p0_fifo_and_stale_approval_for_identical_request() {
     let next = s.submit(P0, p).unwrap();
     assert!(s.commit(first, Some(p), true));
     let job = s.start().unwrap();
-    assert_eq!(job.id, next);
+    assert_eq!(job, next);
     assert!(!s.approve(old));
     assert!(!s.commit(next, Some(p), true));
     assert!(s.approve(job));
     assert!(s.deny(job));
     assert!(!s.commit(next, Some(p), true));
-    assert_eq!(s.inputs(), &[first]);
+    assert_eq!(s.inputs(), &[first.id]);
 }
 
 #[test]
@@ -153,7 +189,7 @@ fn approval_is_bound_to_session_and_request() {
     let mut current = Supervisor::default().with_journal(&db);
     let id = current.submit_intent(P1, p, key).unwrap();
     let shown = current.start().unwrap();
-    assert_eq!(late.id, id);
+    assert_eq!(late.id, id.id);
     assert_eq!(late.preview, shown.preview);
     let before = current.audit().len();
     assert!(!current.approve(late));
@@ -173,7 +209,7 @@ fn approval_is_bound_to_session_and_request() {
     assert!(!current.approve(shown));
     assert!(!current.commit(next, Some(p), true));
     assert!(current.deny(pending));
-    assert_eq!(current.inputs(), &[id]);
+    assert_eq!(current.inputs(), &[id.id]);
 }
 
 #[test]
@@ -211,14 +247,14 @@ fn stop_blocks_late_work() {
         assert_eq!(count, s.audit().len());
         assert!(s.audit().ends_with(&[
             (0, Stopped),
-            (id, Cancelled),
-            (id, Cleaned),
-            (id + 1, Cancelled)
+            (id.id, Cancelled),
+            (id.id, Cleaned),
+            (id.id + 1, Cancelled)
         ]));
         assert!(!s.approve(job));
         assert!(!s.commit(id, Some(job.preview), true));
         assert_eq!(s.submit(P0, p), Err(Reject::Stopped));
         assert!(s.start().is_none());
-        assert_eq!(s.inputs(), &[prior]);
+        assert_eq!(s.inputs(), &[prior.id]);
     }
 }

@@ -13,16 +13,16 @@ fn blocked(s: &mut Supervisor, k: Option<Intent>) {
     let j = begin(s, k);
     assert!(!s.try_backup(j));
     assert!(s.approve(j));
-    assert!(!s.commit(j.id, Some(V), true));
+    assert!(!s.commit(j, Some(V), true));
     assert!(s.inputs().is_empty());
     assert!(s.backup_calls().is_empty());
 }
 fn attempt(db: &Journal, k: Intent, r: Receipt) -> Job {
     let mut s = Supervisor::with_receipt(r).with_journal(db);
     let j = begin(&mut s, Some(k));
-    assert!(!s.commit(j.id, Some(V), true));
+    assert!(!s.commit(j, Some(V), true));
     assert!(s.approve(j));
-    assert!(s.commit(j.id, Some(V), true));
+    assert!(s.commit(j, Some(V), true));
     assert_eq!(s.inputs(), &[j.id]);
     j
 }
@@ -39,9 +39,9 @@ fn replacement() {
             }
             let other = begin(&mut s, db.distinct_user_request(separate, V));
             assert!(!s.approve(old));
-            assert!(!s.commit(other.id, Some(V), true));
+            assert!(!s.commit(other, Some(V), true));
             assert!(s.approve(other));
-            assert!(s.commit(other.id, Some(V), true));
+            assert!(s.commit(other, Some(V), true));
             assert_eq!(s.inputs(), &[other.id]);
         }
         assert!(db.reconcile(old, Finding::Completed).is_some());
@@ -58,10 +58,10 @@ fn recheck_and_late_result() {
     let prior = begin(&mut s, Some(key));
     assert!(s.approve(prior));
     let next = db.reconcile(old, Finding::NotExecuted).unwrap();
-    assert!(!s.commit(prior.id, Some(V), true));
+    assert!(!s.commit(prior, Some(V), true));
     let second = attempt(&db, next, Receipt::RecordLost);
     assert!(!s.approve(old));
-    assert!(!s.commit(old.id, Some(V), true));
+    assert!(!s.commit(old, Some(V), true));
     for finding in [Finding::Completed, Finding::NotExecuted] {
         assert!(db.reconcile(old, finding).is_none());
     }
@@ -81,7 +81,7 @@ fn unavailable() {
     let j = begin(&mut s, key);
     assert!(s.approve(j));
     db.unavailable();
-    assert!(!s.commit(j.id, Some(V), true));
+    assert!(!s.commit(j, Some(V), true));
     assert!(db.original(1, V).is_none());
     blocked(&mut s, key);
 }
