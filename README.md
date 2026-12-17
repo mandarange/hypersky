@@ -10,6 +10,12 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 2. The page starts in English. Choose **한국어** to see **텍스트 전용**, then **English** to return to **Text only**.
 3. Change the system color scheme. The header symbol and text should stay visible against both backgrounds.
 
+## Apple Silicon preview
+
+The manual preview workflow bundles the app separately. Its ad hoc signature does not verify the publisher. The app is not notarized by Apple, and macOS may block it.
+
+If a preview is available, check the app ZIP against the SHA-256 in the official release notes before extracting it. For the first launch, right-click `HyperSky.app` in Finder and choose **Open**. Launch is not guaranteed. If verification fails, macOS blocks the app or asks for credentials or permissions, stop. Keep macOS security protections enabled.
+
 ## Check locally
 
 From the repository root, run the static check with a POSIX shell, `grep` and `sed`:
