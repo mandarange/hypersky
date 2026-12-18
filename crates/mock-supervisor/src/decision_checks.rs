@@ -63,6 +63,42 @@ fn exhausted_or_duplicate_references_block() {
     }
 }
 #[test]
+fn publish_is_the_only_presentable_action() {
+    for action in [
+        Action::Read,
+        Action::Navigate,
+        Action::Save,
+        Action::Settings,
+        Action::Link,
+        Action::Send,
+        Action::Delete,
+        Action::Pay,
+        Action::Install,
+        Action::Permission,
+    ] {
+        let mut plan = PLAN;
+        plan.action = action;
+        let mut g = Gate::new(
+            Feed(Some(BASE), 0),
+            (MAIN, 11),
+            vec![[1; 32], [2; 32], [3; 32], [4; 32]].into_iter(),
+        )
+        .unwrap();
+        assert!(g.present(plan).is_none());
+        assert!(g.owner.audit().is_empty());
+        assert!(g.owner.inputs().is_empty());
+    }
+}
+#[test]
+fn advancing_epoch_cannot_revive_a_recreated_surface() {
+    let (mut g, key) = setup();
+    g.recreated();
+    g.observer.0 = Some(Sample { epoch: 2, ..BASE });
+    assert!(g.present(PLAN).is_none());
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert!(g.owner.inputs().is_empty());
+}
+#[test]
 fn recreated_surface_retires_identical_ids() {
     let (mut g, key) = setup();
     let deny = g.active.as_ref().unwrap().card.deny.clone();
