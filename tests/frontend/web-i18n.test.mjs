@@ -6,7 +6,20 @@ import { runInNewContext } from 'node:vm';
 const web = new URL('../../apps/web/', import.meta.url);
 const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
-const keys = ['title', 'notice', 'language', 'draft', 'summary'];
+const keys = ['title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access'];
+
+test('permission guidance is visible and does not imply live input', () => {
+  for (const [lang, state, ax, screen] of [
+    ['ko', '실제 입력 꺼짐', '손쉬운 사용', '화면 기록'],
+    ['en', 'Real input is off', 'Accessibility', 'Screen Recording'],
+  ]) {
+    const entries = catalog(html, lang);
+    assert.ok(entries.get('blocked').startsWith(state));
+    assert.ok(entries.get('access').includes(ax) && entries.get('access').includes(screen));
+    assert.ok(html.includes(`<p data-key="blocked">${entries.get('blocked')}</p>`));
+  }
+  assert.doesNotMatch(script, /invoke\(|__TAURI__|getDisplayMedia/);
+});
 const staticCopy = {
   en: ['Text only', 'This preview does not read your screen or control your computer.'],
   ko: ['텍스트 전용', '미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.'],
