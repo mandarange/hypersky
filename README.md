@@ -14,7 +14,7 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 
 Check **Apple menu > About This Mac** for your chip and macOS version. This text-only preview is for Apple Silicon, not Intel. Its **ad hoc signature does not verify the publisher**. Apple has not notarized it. If macOS blocks it, you cannot launch it using these instructions. See [Apple’s Mac app security guidance](https://support.apple.com/102445).
 
-1. When available, download `HyperSky-macos-arm64.zip` from the official release. Before extracting, run this in Terminal if you saved it in Downloads:
+1. Trusted testers only: download `HyperSky-macos-arm64.zip` from the official release. An Actions artifact is unpublished evidence, not a distribution link. Before extracting, run this in Terminal if you saved it in Downloads:
 
    ```sh
    shasum -a 256 "$HOME/Downloads/HyperSky-macos-arm64.zip"
@@ -26,7 +26,7 @@ Check **Apple menu > About This Mac** for your chip and macOS version. This text
    - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. If a warning appears, cancel it rather than choosing Open again, which saves an exception. Support before macOS 14 is unverified.
    - **macOS 15 Sequoia or later:** Double-click the app. Right-click > Open cannot override a security block.
 
-**Stop if blocked or asked for credentials or permissions.** Do not add exceptions or change security settings. The text-only build `d729b14` needs neither Accessibility nor Screen Recording access.
+**Stop unconditionally if macOS shows a malware, corruption, credential, or permission warning.** Do not add or save exceptions or change security settings. The text-only build `d729b14` needs neither Accessibility nor Screen Recording access. Follow [Apple’s safe app-opening guidance](https://support.apple.com/102445); if this preview is blocked, do not launch it under these instructions.
 
 Check the release notes for each later build. Automated input may require Accessibility. Screen Recording applies only to builds with screen capture. Do not grant access in advance for features you do not use.
 
