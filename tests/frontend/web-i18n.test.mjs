@@ -9,14 +9,18 @@ const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = ['title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access'];
 
 test('permission guidance is visible and does not imply live input', () => {
-  for (const [lang, state, ax, screen] of [
-    ['ko', '실제 입력 꺼짐', '손쉬운 사용', '화면 기록'],
-    ['en', 'Real input is off', 'Accessibility', 'Screen Recording'],
+  for (const [lang, state, ax, screen, monitoring, warning] of [
+    ['ko', '이 텍스트 전용 미리보기', '손쉬운 사용', '화면 기록', '입력 모니터링', '미리 허용하지 마세요.'],
+    ['en', 'This text-only preview', 'Accessibility', 'Screen Recording', 'Input Monitoring', 'Do not grant access in advance.'],
   ]) {
     const entries = catalog(html, lang);
     assert.ok(entries.get('blocked').startsWith(state));
     assert.ok(entries.get('access').includes(ax) && entries.get('access').includes(screen));
-    assert.ok(html.includes(`<p data-key="blocked">${entries.get('blocked')}</p>`));
+    assert.ok(entries.get('access').includes(monitoring));
+    assert.ok(entries.get('access').endsWith(warning));
+    for (const key of ['blocked', 'access']) {
+      assert.ok(html.includes(`<p data-key="${key}">${entries.get(key)}</p>`));
+    }
   }
   assert.doesNotMatch(script, /invoke\(|__TAURI__|getDisplayMedia/);
 });
