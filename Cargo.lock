@@ -1241,6 +1241,7 @@ dependencies = [
 name = "hypersky"
 version = "0.1.0"
 dependencies = [
+ "hypersky-mock",
  "tauri",
  "tauri-build",
 ]
