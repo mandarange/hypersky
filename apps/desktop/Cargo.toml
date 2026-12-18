@@ -8,4 +8,9 @@ publish = false
 tauri-build = "2"
 
 [dependencies]
+hypersky-emergency = { path = "../../crates/emergency" }
+hypersky-host-check = { path = "../../crates/host-check" }
 tauri = "2"
+
+[dev-dependencies]
+hypersky-mock = { path = "../../crates/mock-supervisor" }
