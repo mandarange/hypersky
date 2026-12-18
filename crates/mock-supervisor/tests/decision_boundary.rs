@@ -10,7 +10,9 @@ fn preview(revision: u64) -> hypersky_mock::Preview {
 }
 
 fn has(audit: &[(u64, Event)], id: u64, event: Event) -> bool {
-    audit.iter().any(|(seen, actual)| *seen == id && *actual == event)
+    audit
+        .iter()
+        .any(|(seen, actual)| *seen == id && *actual == event)
 }
 
 #[test]
