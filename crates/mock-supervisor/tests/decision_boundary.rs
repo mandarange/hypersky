@@ -62,7 +62,7 @@ fn stop_is_fail_closed_for_queued_and_active_jobs() {
     let queued = host.submit(Priority::P1, preview(2)).unwrap();
     assert_eq!(host.start(), Some(active));
     host.stop();
-    assert!(host.commit(active, Some(preview(1)), true) == false);
+    assert!(!host.commit(active, Some(preview(1)), true));
     assert!(has(host.audit(), active.id, Event::Cancelled));
     assert!(has(host.audit(), queued.id, Event::Cancelled));
     assert!(host.inputs().is_empty());
