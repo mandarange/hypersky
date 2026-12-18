@@ -23,7 +23,7 @@ Check **Apple menu > About This Mac** for your chip and macOS version. This text
 2. Compare all 64 characters at the start of the output with the **app ZIP SHA-256** in that release. Stop if it is missing or different.
 3. In Finder, double-click the ZIP and move `HyperSky.app` to **Applications**.
 4. For the first launch from Applications:
-   - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. If a warning appears, cancel it rather than choosing Open again, which saves an exception.
+   - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. If a warning appears, cancel it rather than choosing Open again, which saves an exception. Support before macOS 14 is unverified.
    - **macOS 15 Sequoia or later:** Double-click the app. Right-click > Open cannot override a security block.
 
 **Stop if blocked or asked for credentials or permissions.** Do not add exceptions or change security settings. The preview displays Korean and English text and needs no keyboard or mouse control permissions.
