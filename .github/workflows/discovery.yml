@@ -183,8 +183,9 @@ jobs:
           assert mock_manifest['package'].get('build') is None
           assert emergency_manifest['package'].get('build') is None
           # Cargo metadata omits harness. Check every declared target before running tests.
-          for manifest in (mock_manifest, emergency_manifest):
-              for target in [manifest.get('lib', {}), *manifest.get('test', [])]:
+          desktop_manifest = tomllib.loads((root / 'apps/desktop/Cargo.toml').read_text())
+          for manifest in (mock_manifest, emergency_manifest, desktop_manifest):
+              for target in [manifest.get('lib', {}), *manifest.get('test', []), *manifest.get('bin', [])]:
                   for option in ('harness', 'test'):
                       if target.get(option, True) is not True:
                           raise SystemExit(f"{manifest['package']['name']}: {option} must be true")

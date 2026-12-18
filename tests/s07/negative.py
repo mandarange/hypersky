@@ -68,8 +68,27 @@ with tempfile.TemporaryDirectory() as tmp:
         path = Path('crates', crate, 'Cargo.toml')
         (root / path).parent.mkdir(parents=True)
         (root / path).write_bytes(path.read_bytes())
+    desktop = Path('apps/desktop/Cargo.toml')
+    (root / desktop).parent.mkdir(parents=True)
+    original = desktop.read_text()
+    (root / desktop).write_text(original)
     context = dict(root=root, tomllib=tomllib)
     exec(manifest_check, context)
+    binary = original + '\n[[bin]]\nname="hypersky"\n'
+    (root / desktop).write_text(binary + 'harness=true\ntest=true\n')
+    exec(manifest_check, context)
+    print('Desktop explicit true accepted')
+    for case, option in [('D01', 'harness'), ('D02', 'test')]:
+        (root / desktop).write_text(binary + f'{option}=false\n')
+        try:
+            exec(manifest_check, context)
+        except SystemExit as exc:
+            if str(exc) != f'hypersky: {option} must be true':
+                raise
+            print(f'{case}: {option}=false rejected without pins')
+        else:
+            raise SystemExit(f'accepted {case}: {option}=false')
+    (root / desktop).write_text(original)
     for case, crate, target in [('R17', 'emergency', '[lib]'),
                                 ('R18', 'emergency', '[[test]]\nname="mac_input_stop"'),
                                 ('R33', 'mock-supervisor', '[lib]'),
