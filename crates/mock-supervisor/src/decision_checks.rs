@@ -63,6 +63,99 @@ fn exhausted_or_duplicate_references_block() {
     }
 }
 #[test]
+fn matching_an_invalid_binding_is_not_enough() {
+    for binding in [
+        (
+            Surface {
+                local_main: false,
+                ..MAIN
+            },
+            BASE.instance,
+        ),
+        (Surface { window: 0, ..MAIN }, BASE.instance),
+        (Surface { webview: 0, ..MAIN }, BASE.instance),
+        (MAIN, 0),
+    ] {
+        let sample = Sample {
+            surface: binding.0,
+            instance: binding.1,
+            ..BASE
+        };
+        let mut g = Gate::new(
+            Feed(Some(sample), 0),
+            binding,
+            vec![[1; 32], [2; 32], [3; 32], [4; 32]].into_iter(),
+        )
+        .unwrap();
+        assert!(g.present(PLAN).is_none());
+        assert!(g.used.is_empty());
+        terminal(&g, Event::Cancelled);
+    }
+}
+#[test]
+fn a_second_presentation_never_queues_or_replaces_the_first() {
+    let (mut g, key) = setup();
+    let before = g.owner.audit().to_vec();
+    assert!(g.present(PLAN).is_none());
+    assert_eq!(g.owner.audit(), before);
+    assert!(g.decide(MAIN, Approve, &key));
+    assert!(g.dispatch());
+    assert_eq!(g.owner.inputs(), [1]);
+}
+#[test]
+fn a_policy_blocked_job_never_gets_a_card() {
+    let mut g = Gate::new(
+        Feed(Some(BASE), 0),
+        (MAIN, BASE.instance),
+        vec![[1; 32], [2; 32], [3; 32], [4; 32]].into_iter(),
+    )
+    .unwrap();
+    // start returns the job even when the owner's policy has already closed it.
+    g.owner = Supervisor::with_policy(hypersky_mock::Policy {
+        forbid: vec![PLAN],
+        ..Default::default()
+    });
+    assert!(g.present(PLAN).is_none());
+    assert_eq!(g.observer.1, 0);
+    assert!(g.used.is_empty());
+    terminal(&g, Event::Blocked);
+}
+#[test]
+fn reference_limit_blocks_partial_approval_rotation() {
+    // Boot plus 4097 distinct references: the source cannot run dry at the limit.
+    let references = (0_u16..=4097)
+        .map(|n| {
+            let mut bytes = [0; 32];
+            bytes[..2].copy_from_slice(&n.to_be_bytes());
+            bytes
+        })
+        .collect::<Vec<_>>();
+    let mut g = Gate::new(
+        Feed(Some(BASE), 0),
+        (MAIN, BASE.instance),
+        references.into_iter(),
+    )
+    .unwrap();
+    // A waiting card uses three references. Approval must rotate both remaining
+    // operations or cancel the job, even if the first rotation succeeds.
+    for _ in 0..1364 {
+        let deny = g.present(PLAN).unwrap().deny.clone();
+        assert!(g.decide(MAIN, Deny, &deny));
+    }
+    let key = g.present(PLAN).unwrap().approve.clone().unwrap();
+    let id = g.active.as_ref().unwrap().job.id;
+    assert_eq!(g.used.len(), 4095);
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert_eq!(g.used.len(), 4096);
+    assert!(g.active.is_none());
+    assert!(g
+        .owner
+        .audit()
+        .ends_with(&[(id, Event::Cancelled), (id, Event::Cleaned)]));
+    assert!(!g.dispatch());
+    assert!(g.owner.inputs().is_empty());
+}
+#[test]
 fn publish_is_the_only_presentable_action() {
     for action in [
         Action::Read,
@@ -253,6 +346,55 @@ fn target_epoch() {
     assert!(g.present(PLAN).is_none());
 }
 #[test]
+fn approval_at_expiry_does_not_consume_fresh_references() {
+    // Exactly enough for boot and two waiting cards, with no spare references.
+    let references = (0..7).map(|n| [n; 32]).collect::<Vec<_>>();
+    let mut g = Gate::new(
+        Feed(Some(BASE), 0),
+        (MAIN, BASE.instance),
+        references.into_iter(),
+    )
+    .unwrap();
+    let key = g.present(PLAN).unwrap().approve.clone().unwrap();
+    g.observer.0 = Some(Sample {
+        tick: hypersky_mock::APPROVAL_TICKS,
+        ..BASE
+    });
+    assert!(!g.decide(MAIN, Approve, &key));
+    terminal(&g, Event::Expired);
+    assert!(g.present(PLAN).is_some());
+}
+#[test]
+fn owner_approval_failure_does_not_leave_a_gate_card() {
+    let (mut g, key) = setup();
+    let job = g.active.as_ref().unwrap().job;
+    assert!(g.owner.approve(job));
+    assert!(!g.decide(MAIN, Approve, &key));
+    terminal(&g, Event::Cancelled);
+}
+#[test]
+fn dispatch_reports_owner_commit_failure() {
+    let (mut g, key) = setup();
+    assert!(g.decide(MAIN, Approve, &key));
+    // The final observation is valid, but the owner has already expired the job.
+    g.owner.advance(hypersky_mock::APPROVAL_TICKS);
+    assert!(!g.dispatch());
+    assert_eq!(g.observer.1, 3);
+    terminal(&g, Event::Expired);
+}
+#[test]
+fn clock_reversal_after_approval_stops_the_gate() {
+    let (mut g, key) = setup();
+    g.observer.0 = Some(Sample { tick: 2, ..BASE });
+    assert!(g.decide(MAIN, Approve, &key));
+    // Still after presentation, but earlier than the latest observation.
+    g.observer.0 = Some(Sample { tick: 1, ..BASE });
+    assert!(!g.dispatch());
+    assert!(g.stopped);
+    terminal(&g, Event::Cancelled);
+    assert!(g.present(PLAN).is_none());
+}
+#[test]
 fn deadline_and_withdrawal() {
     for tick in [29, 30, 31] {
         let (mut g, key) = setup();
@@ -274,6 +416,7 @@ fn deadline_and_withdrawal() {
             card.cancel.clone()
         };
         assert!(g.decide(MAIN, choice, &token));
+        assert!(g.active.is_none());
         assert!(!g.decide(MAIN, choice, &token));
         assert!(!g.dispatch());
         terminal(
