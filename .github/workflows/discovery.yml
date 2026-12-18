@@ -2,7 +2,7 @@ name: Synthetic discovery checks
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, main]
 
 permissions:
   contents: read
@@ -26,3 +26,160 @@ jobs:
         run: cargo test --locked -p hypersky-mock
       - name: Test web localization contract
         run: node --test tests/frontend/web-i18n.test.mjs
+
+  host-s07:
+    name: S-07 Host Contract
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify native host and manifest
+        shell: bash
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64"
+          test "$(rustc -vV | awk '/host:/{print $2}')" = "aarch64-apple-darwin"
+          sw_vers
+          rustc -Vv
+          cargo -V
+          python3 -V
+          git show -s --format='HEAD=%H%nPARENTS=%P%nTREE=%T' HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo 'S-07 Host Contract: checkout HEAD differs from GITHUB_SHA.' >&2; exit 1; }
+          test "$(git show -s --format=%P HEAD | awk '{print NF}')" = 2 || { echo 'S-07 Host Contract: checkout is not a two-parent test merge.' >&2; exit 1; }
+          test "$(git show -s --format=%P HEAD | awk '{print $2}')" = "$EXPECTED_HEAD" || { echo 'S-07 Host Contract: merge parent 2 differs from PR head.' >&2; exit 1; }
+          echo "S-07 Host Contract: merge parent 1 observed as $(git show -s --format=%P HEAD | awk '{print $1}'); base ref may advance before execution."
+          test -z "$(git status --porcelain)" || { echo 'S-07 Host Contract: checkout is not clean.' >&2; exit 1; }
+          test -f Cargo.toml
+          if ! grep -Fq 'crates/host-check' Cargo.toml; then
+            echo 'S-07 Host Contract: host package is not implemented in this CI-only PR; fail closed.' >&2
+            exit 1
+          fi
+          test -f crates/host-check/Cargo.toml
+          test -f crates/host-check/src/lib.rs
+          test -z "$(grep -RInE 'std::(process|io|env|fs|net)|#\[(ignore|should_panic|link_section|no_mangle|export_name)\]' crates/host-check crates/mock-supervisor || true)"
+          test ! -e .cargo
+          test -z "$(find . -maxdepth 1 -name 'rust-toolchain*' -print)"
+          test -z "$(find . -name build.rs -not -path './apps/desktop/build.rs' -print)"
+      - name: Validate host package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo metadata --locked --no-deps --format-version 1 --manifest-path Cargo.toml > /tmp/s07-metadata.json
+          python3 -I - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path('/tmp/s07-metadata.json').read_text())
+          root = Path(m['workspace_root']).resolve()
+          import tomllib
+          def package(name):
+              found = [x for x in m['packages'] if x['name'] == name]
+              assert len(found) == 1, f'{name}: expected exactly one package'
+              return found[0]
+          def local_path(value):
+              return Path(value).resolve()
+          host = package('hypersky-host-check')
+          mock = package('hypersky-mock')
+          assert host['id'] in m['workspace_members'] and m['workspace_members'].count(host['id']) == 1
+          assert mock['id'] in m['workspace_members'] and m['workspace_members'].count(mock['id']) == 1
+          assert local_path(host['manifest_path']) == root / 'crates/host-check/Cargo.toml'
+          assert local_path(mock['manifest_path']) == root / 'crates/mock-supervisor/Cargo.toml'
+          assert host['edition'] == '2021' and host['publish'] == []
+          assert host['features'] == {'default': []}
+          assert len(host['targets']) == 1
+          target = host['targets'][0]
+          assert target['name'] == 'hypersky_host_check' and target['kind'] == ['lib'] and target['crate_types'] == ['lib']
+          assert local_path(target['src_path']) == root / 'crates/host-check/src/lib.rs'
+          assert target.get('edition') == '2021'
+          assert target.get('test') is True and target.get('required-features') in (None, [])
+          assert not any('custom-build' in t.get('kind', []) for t in host['targets'] + mock['targets'])
+          mock_libs = [t for t in mock['targets'] if t.get('kind') == ['lib'] and t.get('crate_types') == ['lib']]
+          mock_tests = [t for t in mock['targets'] if t.get('kind') == ['test'] and t.get('crate_types') == ['bin']]
+          assert len(mock_libs) == 1 and local_path(mock_libs[0]['src_path']) == root / 'crates/mock-supervisor/src/lib.rs'
+          assert mock_tests and all(local_path(t['src_path']).parent == root / 'crates/mock-supervisor/tests' for t in mock_tests)
+          assert len(mock_libs) + len(mock_tests) == len(mock['targets'])
+          assert mock['publish'] == [] and mock['features'] == {}
+          assert mock['dependencies'] == []
+          assert len(host['dependencies']) == 1
+          dep = host['dependencies'][0]
+          assert dep['name'] == 'hypersky-mock' and dep.get('source') is None
+          assert local_path(dep['path']) == root / 'crates/mock-supervisor'
+          assert dep.get('kind') is None and dep.get('rename') is None and dep.get('target') is None
+          assert dep.get('optional') is False and dep.get('features') == [] and dep.get('uses_default_features') is True
+          host_manifest = tomllib.loads((root / 'crates/host-check/Cargo.toml').read_text())
+          mock_manifest = tomllib.loads((root / 'crates/mock-supervisor/Cargo.toml').read_text())
+          assert host_manifest['package'].get('build') is None
+          assert host_manifest.get('lib', {}).get('harness') is not False and host_manifest.get('lib', {}).get('test') is not False
+          assert mock_manifest['package'].get('build') is None
+          print('S-07 metadata contract: valid')
+          PY
+      - name: List S-07 host tests
+        run: |
+          set -euo pipefail
+          cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --list | tee /tmp/s07-list.log
+          python3 -I - <<'PY'
+          from pathlib import Path
+          required = {
+              'owner_thread_constructs_supervisor',
+              'stop_flag_preempts_full_inbox',
+              'stop_flag_blocks_commit_before_effect',
+              'channel_disconnect_fails_closed',
+              'shutdown_closes_active_work',
+              'timeout_does_not_retry',
+              'owner_failure_does_not_restart',
+              'closed_values_keep_ports_separate',
+          }
+          import re
+          lines = Path('/tmp/s07-list.log').read_text().splitlines()
+          nonempty = [line for line in lines if line]
+          totals = [line for line in nonempty if re.fullmatch(r'\d+ tests, 0 benchmarks', line)]
+          entries = [line[:-6] for line in nonempty if re.fullmatch(r'[A-Za-z0-9_:]+: test', line)]
+          if len(totals) != 1 or int(totals[0].split()[0]) != len(entries):
+              raise SystemExit('S-07 list count or benchmark summary is invalid')
+          if len(entries) != len(set(entries)) or len(entries) < 8:
+              raise SystemExit('duplicate or insufficient S-07 test listing')
+          if len(entries) != len(nonempty) - 1 or not required <= set(entries):
+              raise SystemExit(f'S-07 required tests missing or malformed: {sorted(required - set(entries))}')
+          Path('/tmp/s07-list.names').write_text('\n'.join(entries) + '\n')
+          PY
+      - name: Run S-07 host contract
+        run: |
+          set -euo pipefail
+          cargo test --locked --target aarch64-apple-darwin --package hypersky-host-check --lib --no-default-features -- --test-threads=1 | tee /tmp/s07-run.log
+          python3 -I - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/s07-run.log').read_text()
+          required = {
+              'owner_thread_constructs_supervisor',
+              'stop_flag_preempts_full_inbox',
+              'stop_flag_blocks_commit_before_effect',
+              'channel_disconnect_fails_closed',
+              'shutdown_closes_active_work',
+              'timeout_does_not_retry',
+              'owner_failure_does_not_restart',
+              'closed_values_keep_ports_separate',
+          }
+          import re
+          run_lines = text.splitlines()
+          running = re.findall(r'^running (\d+) tests$', text, re.M)
+          result = re.findall(r'^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;', text, re.M)
+          malformed = [line for line in text.splitlines() if line and not re.fullmatch(r'running \d+ tests|test [A-Za-z0-9_:]+ \.\.\. ok|test result: ok\. \d+ passed; \d+ failed; \d+ ignored; \d+ measured; \d+ filtered out;(?: finished in .+)?', line)]
+          if malformed:
+              raise SystemExit(f'S-07 run output has malformed lines: {malformed[:2]}')
+          passed_lines = [m.group(1) for m in (re.fullmatch(r'test (.+) \.\.\. ok', x) for x in run_lines) if m]
+          listed = Path('/tmp/s07-list.names').read_text().splitlines()
+          if len(running) != 1 or len(result) != 1 or len(listed) != len(set(listed)):
+              raise SystemExit('S-07 libtest summary or preserved list is invalid')
+          counts = tuple(map(int, result[0]))
+          if int(running[0]) != len(passed_lines) or counts != (len(passed_lines), 0, 0, 0, 0):
+              raise SystemExit('S-07 list/run/result counts do not match')
+          if len(passed_lines) != len(set(passed_lines)) or set(passed_lines) != set(listed):
+              raise SystemExit('S-07 listed and executed test names differ')
+          if not required <= set(passed_lines):
+              raise SystemExit(f'S-07 required tests did not pass: {sorted(required - set(passed_lines))}')
+          PY
