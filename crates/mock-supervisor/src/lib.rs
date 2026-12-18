@@ -192,7 +192,7 @@ impl Supervisor {
     }
     /// Mock proposal call only. Never dispatches input or grants approval.
     pub fn try_backup(&mut self, job: Job) -> bool {
-        if self.stopped
+        if self.observe_stop()
             || !self.ready(job, false)
             || self.active != Some(job)
             || job.preview.action != Action::Send
@@ -221,7 +221,7 @@ impl Supervisor {
         preview: Preview,
         intent: Option<Intent>,
     ) -> Result<Job, Reject> {
-        if self.stopped {
+        if self.observe_stop() {
             return Err(Reject::Stopped);
         }
         if preview.target == 0 || preview.scope == 0 || preview.content_revision == 0 {
@@ -254,7 +254,7 @@ impl Supervisor {
     }
 
     pub fn start(&mut self) -> Option<Job> {
-        if self.stopped || self.active.is_some() {
+        if self.observe_stop() || self.active.is_some() {
             return None;
         }
         let index = (0..self.queue.len()).min_by_key(|&i| self.queue[i].priority)?;
@@ -281,7 +281,7 @@ impl Supervisor {
     }
 
     pub fn approve(&mut self, shown: Job) -> bool {
-        if !self.waiting || self.active != Some(shown) {
+        if self.observe_stop() || !self.waiting || self.active != Some(shown) {
             return false;
         }
         self.waiting = false;
@@ -291,7 +291,7 @@ impl Supervisor {
 
     /// Reject a pending request or withdraw consent before dispatch.
     pub fn deny(&mut self, shown: Job) -> bool {
-        if self.active != Some(shown) || self.remaining.is_none() {
+        if self.observe_stop() || self.active != Some(shown) || self.remaining.is_none() {
             return false;
         }
         self.finish(shown.id, Event::Denied);
@@ -299,6 +299,9 @@ impl Supervisor {
     }
 
     pub fn advance(&mut self, ticks: u64) {
+        if self.observe_stop() {
+            return;
+        }
         if let (Some(job), Some(left)) = (self.active, self.remaining) {
             if ticks >= left {
                 self.finish(job.id, Event::Expired);
@@ -317,10 +320,13 @@ impl Supervisor {
     }
 
     pub fn commit(&mut self, command: Job, observed: Option<Preview>, permitted: bool) -> bool {
+        if self.observe_stop() {
+            return false;
+        }
         let Some(job) = self.active else {
             return false;
         };
-        if self.stopped || self.gate.is_requested() || job != command || self.waiting {
+        if job != command || self.waiting {
             return false;
         }
         let sending = job.preview.action == Action::Send;
@@ -358,6 +364,9 @@ impl Supervisor {
     }
 
     pub fn cancel(&mut self, command: Job) -> bool {
+        if self.observe_stop() {
+            return false;
+        }
         if self.active == Some(command) {
             self.finish(command.id, Event::Cancelled);
             return true;
@@ -368,6 +377,14 @@ impl Supervisor {
             return true;
         }
         false
+    }
+
+    /// The menu latches immediately. Only the owner drains and audits on its next turn.
+    pub fn observe_stop(&mut self) -> bool {
+        if self.gate.is_requested() {
+            self.stop();
+        }
+        self.stopped
     }
 
     pub fn stop(&mut self) {

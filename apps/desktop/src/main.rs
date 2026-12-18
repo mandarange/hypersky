@@ -69,6 +69,49 @@ fn native_stop_blocks_approved_owner_output() {
         assert_eq!(owner.inputs().len(), 1);
     }
 }
+#[cfg(target_os = "macos")]
+#[test]
+fn menu_stop_rejects_submission_and_drains_once() {
+    use hypersky_mock::{Action, Event, Preview, Priority, Reject, Supervisor};
+    let gate = std::sync::Arc::new(hypersky_emergency::Stop::default());
+    let mut owner = Supervisor::with_stop(gate.clone());
+    let p = Preview {
+        action: Action::Publish,
+        target: 1,
+        scope: 1,
+        content_revision: 1,
+    };
+    let active = owner.submit(Priority::P1, p).unwrap();
+    assert_eq!(owner.start(), Some(active));
+    assert!(owner.approve(active));
+    assert!(!owner.approve(active));
+    let waiting = owner.submit(Priority::P1, p).unwrap();
+    route_menu(STOP_ID, &gate);
+    assert_eq!(owner.submit(Priority::P0, p), Err(Reject::Stopped));
+    route_menu(STOP_ID, &gate);
+    assert!(owner.start().is_none());
+    assert!(!owner.commit(active, Some(p), true));
+    assert!(owner.audit().ends_with(&[
+        (0, Event::Stopped),
+        (active.id, Event::Cancelled),
+        (active.id, Event::Cleaned),
+        (waiting.id, Event::Cancelled)
+    ]));
+    assert!(owner.inputs().is_empty());
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn menu_after_dispatch_is_not_an_acknowledgement() {
+    let gate = hypersky_emergency::Stop::default();
+    let permit = gate.try_acquire(1).unwrap();
+    assert!(permit.dispatch());
+    route_menu(STOP_ID, &gate);
+    assert!(gate.is_requested() && gate.unconfirmed());
+    assert!(!permit.dispatch());
+    permit.finish();
+    assert!(!gate.unconfirmed());
+    assert!(gate.try_acquire(2).is_none());
+}
 #[test]
 fn preview_has_both_languages() {
     let page = include_str!("../../web/index.html");
