@@ -14,7 +14,7 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 
 Check **Apple menu > About This Mac** for your chip and macOS version. This text-only preview is for Apple Silicon, not Intel. Its **ad hoc signature does not verify the publisher**. Apple has not notarized it. **Trusted testers only.** The [build record](docs/mac-preview-release.md) is unpublished evidence, not a download page. Do not install before an official release.
 
-**Stop immediately at any stage if you see a malware or corruption warning or a request for credentials or permissions.**
+**Stop immediately for malware or corruption warnings, any permission request, or any password prompt except the one below.** Stop if an app or website asks for a password or if the prompt appears again.
 
 1. When available, download `HyperSky-macos-arm64.zip` from the official release. Before extracting, run this in Terminal if you saved it in Downloads:
 
@@ -28,7 +28,7 @@ Check **Apple menu > About This Mac** for your chip and macOS version. This text
    - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. Cancel any warning dialog. Support before macOS 14 is unverified.
    - **macOS 15 Sequoia or later:** Double-click the app. Right-click > Open cannot override a security block.
 
-5. If macOS blocks the app solely because it cannot verify the developer or notarization, recheck the official source and the app ZIP SHA-256. Only trusted testers may follow [Apple’s guidance](https://support.apple.com/102445) and choose **System Settings > Privacy & Security > Security > Open Anyway**. Confirming that you want to open the app **saves an exception for this app**. Stop if the option is missing or credentials or permissions are requested.
+5. If macOS blocks the app solely because it cannot verify the developer or notarization, recheck the official source and the app ZIP SHA-256. Only trusted testers may follow [Apple’s guidance](https://support.apple.com/102445) and choose **System Settings > Privacy & Security > Security > Open Anyway**. Stop if the option is missing. You may enter your [Mac login password](https://support.apple.com/guide/mac-help/mh40616/mac) **once**, only if macOS itself prompts you in a system dialog immediately after you choose Open Anyway. The one-time limit is a HyperSky project rule. The app does not receive your password. Confirming that you want to open the app **saves an exception for this app**.
 
 The text-only build `d729b14` needs neither Accessibility nor Screen Recording access.
 
