@@ -1,3 +1,7 @@
+#![forbid(unsafe_code)]
+#[cfg(unix)]
+#[path = "../src/decision_gate.rs"]
+mod gate;
 use hypersky_mock::{Action, Event, Policy, Priority, Supervisor};
 
 fn preview(revision: u64) -> hypersky_mock::Preview {

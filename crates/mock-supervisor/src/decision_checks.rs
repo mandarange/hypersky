@@ -1,0 +1,185 @@
+use super::*;
+use Choice::*;
+struct Feed(Option<Sample>, usize);
+impl Observer for Feed {
+    fn sample(&mut self) -> Option<Sample> {
+        self.1 += 1;
+        self.0
+    }
+}
+const MAIN: Surface = Surface {
+    window: 1,
+    webview: 1,
+    local_main: true,
+};
+const PLAN: Preview = Preview {
+    action: Action::Publish,
+    target: 9,
+    scope: 7,
+    content_revision: 1,
+};
+const BASE: Sample = Sample {
+    surface: MAIN,
+    instance: 11,
+    epoch: 1,
+    foreground: true,
+    permitted: true,
+    observed: PLAN,
+    tick: 0,
+};
+fn setup() -> (Gate<Feed>, String) {
+    let mut g = Gate::new(Feed(Some(BASE), 0), (MAIN, 11)).unwrap();
+    let card = g.present(PLAN).unwrap();
+    assert_eq!(card.summary, PLAN);
+    let key = card.approve.clone().unwrap();
+    (g, key)
+}
+fn terminal(g: &Gate<Feed>, event: Event) {
+    assert!(g
+        .owner
+        .audit()
+        .ends_with(&[(1, event), (1, Event::Cleaned)]));
+    assert!(g.owner.inputs().is_empty());
+    assert!(g.active.is_none());
+}
+#[test]
+fn stale_capability() {
+    let (mut g, key) = setup();
+    let (mut other, other_key) = setup();
+    assert_ne!(g.boot, other.boot);
+    assert!(key != other_key);
+    assert!(!other.decide(MAIN, Approve, &key));
+    let before = g.owner.audit().to_vec();
+    for caller in [
+        Surface { window: 2, ..MAIN },
+        Surface { webview: 2, ..MAIN },
+        Surface {
+            local_main: false,
+            ..MAIN
+        },
+    ] {
+        assert!(!g.decide(caller, Approve, &key));
+    }
+    for invalid in ["1", &key[1..], &format!("{key}0"), &other_key] {
+        assert!(!g.decide(MAIN, Approve, invalid));
+    }
+    assert!(!g.decide(MAIN, Deny, &key));
+    assert!(!g.decide(MAIN, Cancel, &key));
+    assert_eq!(g.owner.audit(), before);
+    assert!(!g.dispatch());
+    let old = g.active.as_ref().unwrap().card.cancel.clone();
+    assert!(g.decide(MAIN, Approve, &key));
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert!(!g.decide(MAIN, Cancel, &old));
+    assert!(g.owner.inputs().is_empty());
+    assert!(g.dispatch());
+    assert!(!g.dispatch());
+    assert_eq!(g.owner.inputs(), [1]);
+    assert_eq!(g.observer.1, 3);
+}
+#[test]
+fn host_evidence_only() {
+    for changed in [
+        None,
+        Some(Sample {
+            permitted: false,
+            ..BASE
+        }),
+        Some(Sample {
+            foreground: false,
+            ..BASE
+        }),
+        Some(Sample {
+            instance: 12,
+            ..BASE
+        }),
+        Some(Sample { epoch: 2, ..BASE }),
+        Some(Sample {
+            surface: Surface { webview: 2, ..MAIN },
+            ..BASE
+        }),
+        Some(Sample {
+            observed: Preview { scope: 8, ..PLAN },
+            ..BASE
+        }),
+        Some(Sample {
+            observed: Preview {
+                action: Action::Save,
+                ..PLAN
+            },
+            ..BASE
+        }),
+        Some(Sample {
+            observed: Preview {
+                content_revision: 2,
+                ..PLAN
+            },
+            ..BASE
+        }),
+    ] {
+        let mut blank = Gate::new(Feed(changed, 0), (MAIN, 11)).unwrap();
+        assert!(blank.present(PLAN).is_none());
+        terminal(&blank, Event::Cancelled);
+        let (mut g, key) = setup();
+        g.observer.0 = changed;
+        assert!(!g.decide(MAIN, Approve, &key));
+        terminal(&g, Event::Cancelled);
+        let (mut g, key) = setup();
+        assert!(g.decide(MAIN, Approve, &key));
+        g.observer.0 = changed;
+        assert!(!g.dispatch());
+        terminal(&g, Event::Blocked);
+    }
+}
+#[test]
+fn target_epoch() {
+    let (mut g, key) = setup();
+    g.departure();
+    terminal(&g, Event::Cancelled);
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert!(g.present(PLAN).is_none());
+    g.observer.0 = Some(Sample { epoch: 2, ..BASE });
+    let fresh = g.present(PLAN).unwrap().approve.clone().unwrap();
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert!(g.decide(MAIN, Approve, &fresh));
+    assert!(g.dispatch());
+    assert_eq!(g.owner.inputs(), [3]);
+    g.epoch = u64::MAX;
+    g.departure();
+    assert!(g.stopped);
+    assert!(g.present(PLAN).is_none());
+}
+#[test]
+fn deadline_and_withdrawal() {
+    for tick in [29, 30, 31] {
+        let (mut g, key) = setup();
+        g.observer.0 = Some(Sample { tick: 29, ..BASE });
+        assert!(g.decide(MAIN, Approve, &key));
+        g.observer.0 = Some(Sample { tick, ..BASE });
+        assert_eq!(g.dispatch(), tick == 29);
+        if tick >= 30 {
+            terminal(&g, Event::Expired);
+        }
+    }
+    for choice in [Deny, Cancel] {
+        let (mut g, key) = setup();
+        assert!(g.decide(MAIN, Approve, &key));
+        let card = &g.active.as_ref().unwrap().card;
+        let token = if choice == Deny {
+            card.deny.clone()
+        } else {
+            card.cancel.clone()
+        };
+        assert!(g.decide(MAIN, choice, &token));
+        assert!(!g.decide(MAIN, choice, &token));
+        assert!(!g.dispatch());
+        terminal(
+            &g,
+            if choice == Deny {
+                Event::Denied
+            } else {
+                Event::Cancelled
+            },
+        );
+    }
+}
