@@ -34,7 +34,7 @@ jobs:
           git rev-parse HEAD:.github/workflows/discovery.yml
           test -z "$(git status --porcelain)"
           test ! -e .cargo
-          test "$(git rev-parse HEAD:crates)" = 7ced882c8e428e4c924c514f5ed79caf080b7d31
+          test "$(git rev-parse HEAD:crates)" = 1f3e52b90445eb870e8511c3e5e10c6d3715a5cb
           test "$(git rev-parse HEAD:apps/desktop)" = 15c0152573f06a01c58856dc66b733860db035e0
           shasum -a 256 -c tests/s07/pins
       - name: Validate synthetic cases and reject mutations
@@ -127,6 +127,7 @@ jobs:
           assert len(mock_libs) == 1 and local_path(mock_libs[0]['src_path']) == root / 'crates/mock-supervisor/src/lib.rs'
           assert mock_tests and all(local_path(t['src_path']).parent == root / 'crates/mock-supervisor/tests' for t in mock_tests)
           assert len(mock_libs) + len(mock_tests) == len(mock['targets'])
+          assert sorted(t['name'] for t in mock_tests) == ['control', 'decision_boundary', 'effects', 'journal', 'origin', 'policy']
           assert mock['publish'] == [] and mock['features'] == {}
           assert len(mock['dependencies']) == 1
           mock_dep = mock['dependencies'][0]

@@ -14,7 +14,7 @@ hypersky-host-check -> hypersky-mock -> hypersky-emergency
 - 별칭, `optional`, target-specific, dev/build, registry, Git, 외부 경로, 추가 기능 의존성은 거부한다.
 - 각 패키지는 동일 workspace member ID와 manifest/source 경로를 사용해야 한다. lockfile의 resolved package ID와 source도 대조한다.
 - `hypersky-emergency`는 edition 2021, `publish = false`, 기능 선언 없음(`features = {}`)이며 lib와 `mac_input_stop` 시험만 허용한다. Desktop과 mock이 해석한 emergency ID는 같아야 한다.
-- `tests/s07/pins`는 잠금 파일·manifest·시험 목록의 SHA-256을 고정한다. `tests/s07/names` 순서는 Desktop 6, emergency 8+5, host 21, mock 2+14+3+4+3+4다. 각 대상별로 목록·실행 이름을 대조한다. 고정값과 검사기 변경은 별도 QA·Security 검수와 Lead 승인이 필요하다.
+- `tests/s07/pins`는 잠금 파일·manifest·시험 목록의 SHA-256을 고정한다. `tests/s07/names` 순서는 Desktop 6, emergency 8+5, host 21, mock 2+14+3+4+3+4+21(`decision_boundary`)이다. 기존 70건과 추가 21건을 합쳐 11개 대상 91건을 모두 요구한다. 각 대상별로 목록·실행 이름을 대조한다. 고정값과 검사기 변경은 별도 QA·Security 검수와 Lead 승인이 필요하다.
 
 ## 유지되는 v1.1 경계
 
