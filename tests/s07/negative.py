@@ -5,6 +5,7 @@ import sys
 import textwrap
 import subprocess
 import tempfile
+import tomllib
 
 assert __debug__
 yaml = Path('.github/workflows/discovery.yml').read_text()
@@ -57,3 +58,40 @@ with tempfile.TemporaryDirectory() as tmp:
         proc = subprocess.run(['shasum', '-a', '256', '-c', '-'], input=pin+'\n', cwd=tmp, text=True, capture_output=True)
         assert proc.returncode == int(bool(suffix))
 print('T19: modified lock rejected')
+
+# Replay the real manifest checks without tree/pin checks or executing a replacement main.
+manifest_check = compile(body[body.index('host_manifest ='):body.index("print('S-07 metadata")],
+                         'manifest-check', 'exec')
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for crate in ('host-check', 'emergency', 'mock-supervisor'):
+        path = Path('crates', crate, 'Cargo.toml')
+        (root / path).parent.mkdir(parents=True)
+        (root / path).write_bytes(path.read_bytes())
+    context = dict(root=root, tomllib=tomllib)
+    exec(manifest_check, context)
+    for case, crate, target in [('R17', 'emergency', '[lib]'),
+                                ('R18', 'emergency', '[[test]]\nname="mac_input_stop"'),
+                                ('R33', 'mock-supervisor', '[lib]'),
+                                ('R34', 'mock-supervisor', '[[test]]\nname="control"'),
+                                ('V1', 'emergency', '[[test]]\nname="mac_input_stop"')]:
+        path = Path('crates', crate, 'Cargo.toml')
+        package = tomllib.loads(path.read_text())['package']['name']
+        if case == 'V1':
+            names = Path('tests/s07/names').read_text().split('\n\n')[2].splitlines()
+            assert len(names) == 5
+            stub = root / path.parent / 'tests/mac_input_stop.rs'
+            stub.parent.mkdir()
+            output = '\n'.join(f'test {name} ... ok' for name in names)
+            stub.write_text('fn main() { println!("' + output + '"); }\n')
+        for option in ('harness', 'test'):
+            (root / path).write_text(f'{path.read_text()}\n{target}\n{option} = false\n')
+            try:
+                exec(manifest_check, context)
+            except SystemExit as exc:
+                if str(exc) != f'{package}: {option} must be true':
+                    raise
+                print(f'{case}: {option}=false rejected without pins')
+            else:
+                raise SystemExit(f'accepted {case}: {option}=false')
+        (root / path).write_bytes(path.read_bytes())
