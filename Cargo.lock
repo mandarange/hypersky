@@ -1241,13 +1241,30 @@ dependencies = [
 name = "hypersky"
 version = "0.1.0"
 dependencies = [
+ "hypersky-emergency",
+ "hypersky-host-check",
+ "hypersky-mock",
  "tauri",
  "tauri-build",
 ]
 
 [[package]]
+name = "hypersky-emergency"
+version = "0.1.0"
+
+[[package]]
+name = "hypersky-host-check"
+version = "0.1.0"
+dependencies = [
+ "hypersky-mock",
+]
+
+[[package]]
 name = "hypersky-mock"
 version = "0.1.0"
+dependencies = [
+ "hypersky-emergency",
+]
 
 [[package]]
 name = "ico"

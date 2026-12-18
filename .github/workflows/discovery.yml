@@ -20,6 +20,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - &identity
+        name: Check composition inputs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P)" = "$BASE $TIP"
+          git show -s --format='HEAD=%H PARENTS=%P TREE=%T'
+          git rev-parse HEAD:.github/workflows/discovery.yml
+          test -z "$(git status --porcelain)"
+          test ! -e .cargo
+          test "$(git rev-parse HEAD:crates)" = 7ced882c8e428e4c924c514f5ed79caf080b7d31
+          test "$(git rev-parse HEAD:apps/desktop)" = 62de768e58d3ef6b56307a17afdbc36a45db1e36
+          shasum -a 256 -c tests/s07/pins
       - name: Validate synthetic cases and reject mutations
         run: python3 -I -S -O tests/discovery/check.py
       - name: Test Rust mock supervisor
@@ -27,7 +44,10 @@ jobs:
       - name: Test web localization contract
         run: node --test tests/frontend/web-i18n.test.mjs
 
+      - *identity
+
   host-s07:
+    if: github.event.repository.visibility == 'public'
     name: S-07 Host Contract
     runs-on: macos-latest
     timeout-minutes: 5
@@ -36,6 +56,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - *identity
       - name: Verify native host and manifest
         shell: bash
         env:
@@ -62,7 +83,7 @@ jobs:
           fi
           test -f crates/host-check/Cargo.toml
           test -f crates/host-check/src/lib.rs
-          test -z "$(grep -RInE 'std::(process|io|env|fs|net)|#\[(ignore|should_panic|link_section|no_mangle|export_name)\]' crates/host-check crates/mock-supervisor || true)"
+          if grep -RInE 'std::(process|io|env|fs|net)|#\[(ignore|should_panic|link_section|no_mangle|export_name)\]|(e?print(ln)?|dbg)!' crates/host-check crates/mock-supervisor crates/emergency; then exit 1; else test "$?" = 1; fi
           test ! -e .cargo
           test -z "$(find . -maxdepth 1 -name 'rust-toolchain*' -print)"
           test -z "$(find . -name build.rs -not -path './apps/desktop/build.rs' -print)"
@@ -71,10 +92,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo metadata --locked --no-deps --format-version 1 --manifest-path Cargo.toml > /tmp/s07-metadata.json
+          cargo metadata --locked --filter-platform aarch64-apple-darwin --format-version 1 --manifest-path Cargo.toml > /tmp/s07-resolved.json
+          test "$(cargo tree --locked --target aarch64-apple-darwin -p hypersky-host-check --no-default-features --prefix none --format '{lib} [{f}]')" = "$(printf '%s\n' 'hypersky_host_check []' 'hypersky_mock []' 'hypersky_emergency []')"
           python3 -I - <<'PY'
           import json
           from pathlib import Path
           m = json.loads(Path('/tmp/s07-metadata.json').read_text())
+          resolved = json.loads(Path('/tmp/s07-resolved.json').read_text())
           root = Path(m['workspace_root']).resolve()
           import tomllib
           def package(name):
@@ -104,7 +128,47 @@ jobs:
           assert mock_tests and all(local_path(t['src_path']).parent == root / 'crates/mock-supervisor/tests' for t in mock_tests)
           assert len(mock_libs) + len(mock_tests) == len(mock['targets'])
           assert mock['publish'] == [] and mock['features'] == {}
-          assert mock['dependencies'] == []
+          assert len(mock['dependencies']) == 1
+          mock_dep = mock['dependencies'][0]
+          assert mock_dep['name'] == 'hypersky-emergency' and mock_dep.get('source') is None
+          assert local_path(mock_dep['path']) == root / 'crates/emergency'
+          assert mock_dep.get('kind') is None and mock_dep.get('rename') is None and mock_dep.get('target') is None
+          assert mock_dep.get('optional') is False and mock_dep.get('features') == [] and mock_dep.get('uses_default_features') is True
+          emergency = package('hypersky-emergency')
+          assert emergency['id'] in m['workspace_members'] and m['workspace_members'].count(emergency['id']) == 1
+          assert local_path(emergency['manifest_path']) == root / 'crates/emergency/Cargo.toml'
+          assert emergency['edition'] == '2021' and emergency['publish'] == [] and emergency['features'] == {}
+          emer_libs = [t for t in emergency['targets'] if t.get('kind') == ['lib'] and t.get('crate_types') == ['lib']]
+          emer_tests = [t for t in emergency['targets'] if t.get('kind') == ['test'] and t.get('crate_types') == ['bin']]
+          assert len(emer_libs) == 1 and local_path(emer_libs[0]['src_path']) == root / 'crates/emergency/src/lib.rs'
+          assert emer_tests and all(local_path(t['src_path']).parent == root / 'crates/emergency/tests' for t in emer_tests)
+          assert len(emer_libs) + len(emer_tests) == len(emergency['targets'])
+          assert emergency['dependencies'] == []
+          assert emergency['targets'] and all(t.get('kind') in (['lib'], ['test']) for t in emergency['targets'])
+          assert __debug__ and root == Path.cwd() == Path(resolved['workspace_root'])
+          assert [t['name'] for t in emer_tests] == ['mac_input_stop']
+          assert emer_libs[0]['name'] == 'hypersky_emergency'
+          assert local_path(emer_tests[0]['src_path']) == root / 'crates/emergency/tests/mac_input_stop.rs'
+          assert all(t['test'] and not t.get('required-features') for t in emergency['targets'] + mock['targets'])
+          desktop = package('hypersky')
+          assert local_path(desktop['manifest_path']) == root / 'apps/desktop/Cargo.toml'
+          members = [desktop, host, mock, emergency]
+          ids = sorted(p['id'] for p in members)
+          assert len(set(ids)) == 4 and ids == sorted(m['workspace_members']) == sorted(resolved['workspace_members'])
+          nodes = {n['id']: n for n in resolved['resolve']['nodes']}
+          assert len(nodes) == len(resolved['resolve']['nodes'])
+          for p in members:
+              assert p['source'] is None and p['edition'] == '2021' and p['publish'] == []
+              assert [x['id'] for x in resolved['packages'] if x['name'] == p['name']] == [p['id']]
+          for parent, child in [(desktop, host), (desktop, emergency), (host, mock), (mock, emergency)]:
+              edges = [d for d in nodes[parent['id']]['deps'] if d['name'] == child['name'].replace('-', '_')]
+              assert len(edges) == 1 and edges[0]['pkg'] == child['id']
+              assert edges[0]['dep_kinds'] == [{'kind': None, 'target': None}]
+          assert nodes[emergency['id']]['features'] == nodes[mock['id']]['features'] == []
+          assert host['id'] in nodes and mock['id'] in nodes and emergency['id'] in nodes
+          assert set(nodes[host['id']]['dependencies']) == {mock['id']}
+          assert set(nodes[mock['id']]['dependencies']) == {emergency['id']}
+          assert nodes[emergency['id']]['dependencies'] == []
           assert len(host['dependencies']) == 1
           dep = host['dependencies'][0]
           assert dep['name'] == 'hypersky-mock' and dep.get('source') is None
@@ -113,11 +177,14 @@ jobs:
           assert dep.get('optional') is False and dep.get('features') == [] and dep.get('uses_default_features') is True
           host_manifest = tomllib.loads((root / 'crates/host-check/Cargo.toml').read_text())
           mock_manifest = tomllib.loads((root / 'crates/mock-supervisor/Cargo.toml').read_text())
+          emergency_manifest = tomllib.loads((root / 'crates/emergency/Cargo.toml').read_text())
           assert host_manifest['package'].get('build') is None
           assert host_manifest.get('lib', {}).get('harness') is not False and host_manifest.get('lib', {}).get('test') is not False
           assert mock_manifest['package'].get('build') is None
+          assert emergency_manifest['package'].get('build') is None
           print('S-07 metadata contract: valid')
           PY
+          python3 -I tests/s07/negative.py /tmp/s07-metadata.json /tmp/s07-resolved.json
       - name: List S-07 host tests
         run: |
           set -euo pipefail
@@ -145,6 +212,7 @@ jobs:
               raise SystemExit('duplicate or insufficient S-07 test listing')
           if len(entries) != len(nonempty) - 1 or not required <= set(entries):
               raise SystemExit(f'S-07 required tests missing or malformed: {sorted(required - set(entries))}')
+          assert sorted(entries) == sorted(Path('tests/s07/names').read_text().split('\n\n')[3].splitlines())
           Path('/tmp/s07-list.names').write_text('\n'.join(entries) + '\n')
           PY
       - name: Run S-07 host contract
@@ -183,3 +251,26 @@ jobs:
           if not required <= set(passed_lines):
               raise SystemExit(f'S-07 required tests did not pass: {sorted(required - set(passed_lines))}')
           PY
+      - *identity
+
+  composition:
+    if: github.event.repository.visibility == 'public'
+    needs: host-s07
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - *identity
+      - name: Verify composition without launching the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+          cargo build --workspace --locked --target aarch64-apple-darwin
+          python3 -I tests/s07/controls.py
+      - *identity
