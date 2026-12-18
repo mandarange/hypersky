@@ -12,7 +12,9 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 
 ## Apple Silicon preview
 
-Check **Apple menu > About This Mac** for your chip and macOS version. This text-only preview is for Apple Silicon, not Intel. Its **ad hoc signature does not verify the publisher**. Apple has not notarized it. If macOS blocks it, you cannot launch it using these instructions. See [Apple’s Mac app security guidance](https://support.apple.com/102445).
+Check **Apple menu > About This Mac** for your chip and macOS version. This text-only preview is for Apple Silicon, not Intel. Its **ad hoc signature does not verify the publisher**. Apple has not notarized it. **Trusted testers only.** The [build record](docs/mac-preview-release.md) is unpublished evidence, not a download page. Do not install before an official release.
+
+**Stop immediately at any stage if you see a malware or corruption warning or a request for credentials or permissions.**
 
 1. When available, download `HyperSky-macos-arm64.zip` from the official release. Before extracting, run this in Terminal if you saved it in Downloads:
 
@@ -23,10 +25,12 @@ Check **Apple menu > About This Mac** for your chip and macOS version. This text
 2. Compare all 64 characters at the start of the output with the **app ZIP SHA-256** in that release. Stop if it is missing or different.
 3. In Finder, double-click the ZIP and move `HyperSky.app` to **Applications**.
 4. For the first launch from Applications:
-   - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. If a warning appears, cancel it rather than choosing Open again, which saves an exception. Support before macOS 14 is unverified.
+   - **macOS 14 Sonoma:** Right-click (or Control-click) the app and choose **Open**. Cancel any warning dialog. Support before macOS 14 is unverified.
    - **macOS 15 Sequoia or later:** Double-click the app. Right-click > Open cannot override a security block.
 
-**Stop if blocked or asked for credentials or permissions.** Do not add exceptions or change security settings. The text-only build `d729b14` needs neither Accessibility nor Screen Recording access.
+5. If macOS blocks the app solely because it cannot verify the developer or notarization, recheck the official source and the app ZIP SHA-256. Only trusted testers may follow [Apple’s guidance](https://support.apple.com/102445) and choose **System Settings > Privacy & Security > Security > Open Anyway**. Confirming that you want to open the app **saves an exception for this app**. Stop if the option is missing or credentials or permissions are requested.
+
+The text-only build `d729b14` needs neither Accessibility nor Screen Recording access.
 
 Check the release notes for each later build. Automated input may require Accessibility. Screen Recording applies only to builds with screen capture. Do not grant access in advance for features you do not use.
 
