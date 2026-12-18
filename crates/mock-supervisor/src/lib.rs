@@ -5,7 +5,7 @@
 //! Session tags distinguish approvals in this process only, not across restarts.
 //! The test driver advances logical time. Audit and mock input traces live in memory.
 extern crate alloc;
-pub mod emergency;
+pub use hypersky_emergency as emergency;
 mod journal;
 pub use journal::{Finding, Intent, Journal};
 
@@ -134,11 +134,35 @@ pub struct Supervisor {
     waiting: bool,
     remaining: Option<u64>,
     stopped: bool,
+    gate: alloc::sync::Arc<emergency::Stop>,
+    output_sequence: u64,
     audit: Vec<(u64, Event)>,
     mock_inputs: Vec<u64>,
 }
 
 impl Supervisor {
+    /// Bind once before admission. Job IDs are not dispatch numbers: priority can reorder them.
+    pub fn with_stop(gate: alloc::sync::Arc<emergency::Stop>) -> Self {
+        Self {
+            gate,
+            ..Self::default()
+        }
+    }
+    fn record_output(&mut self, id: u64, backup: bool) -> bool {
+        let Some(seq) = self.output_sequence.checked_add(1) else {
+            return false;
+        };
+        self.output_sequence = seq;
+        let sink = if backup {
+            &mut self.backups
+        } else {
+            &mut self.mock_inputs
+        };
+        self.gate.output(seq, |_| {
+            sink.push(id);
+            true
+        }) == emergency::Outcome::Settled
+    }
     /// The host owns the policy. Change it by stopping this session and creating another.
     pub fn with_policy(policy: Policy) -> Self {
         Self {
@@ -177,8 +201,7 @@ impl Supervisor {
         {
             return false;
         }
-        self.backups.push(job.id);
-        true
+        self.record_output(job.id, true)
     }
     pub fn backup_calls(&self) -> &[u64] {
         &self.backups
@@ -297,7 +320,7 @@ impl Supervisor {
         let Some(job) = self.active else {
             return false;
         };
-        if self.stopped || job != command || self.waiting {
+        if self.stopped || self.gate.is_requested() || job != command || self.waiting {
             return false;
         }
         let sending = job.preview.action == Action::Send;
@@ -306,8 +329,9 @@ impl Supervisor {
             self.finish(job.id, Event::Blocked);
             return false;
         }
-        if job.preview.action != Action::Read {
-            self.mock_inputs.push(job.id);
+        if job.preview.action != Action::Read && !self.record_output(job.id, false) {
+            self.finish(job.id, Event::Blocked);
+            return false;
         }
         let outcome = if sending {
             match self.receipt {
@@ -350,6 +374,7 @@ impl Supervisor {
         if self.stopped {
             return;
         }
+        self.gate.request();
         self.stopped = true;
         // Job IDs start at one. Zero identifies a session-wide event.
         self.audit.push((0, Event::Stopped));

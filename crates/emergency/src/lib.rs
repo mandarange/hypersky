@@ -1,3 +1,5 @@
+#![no_std]
+#![forbid(unsafe_code)]
 //! Single-owner approval gate. The host issues strictly increasing approval numbers.
 //! A stop request is not proof of cleanup. Never reset or replace this gate on stop.
 use core::sync::atomic::{AtomicU64, Ordering::SeqCst};
@@ -49,6 +51,38 @@ impl Stop {
             finished: false,
         })
     }
+}
+/// A synchronous output must report whether it has settled. Never enqueue
+/// deferred output here: pending cancellation keeps the latch unconfirmed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Blocked,
+    Settled,
+    Unconfirmed,
+}
+impl Stop {
+    pub fn output(&self, approval: u64, emit: impl FnOnce(&Stop) -> bool) -> Outcome {
+        let Some(permit) = self.try_acquire(approval) else {
+            return Outcome::Blocked;
+        };
+        if !permit.dispatch() || self.is_requested() {
+            permit.finish();
+            return Outcome::Blocked;
+        }
+        // If stop races after the claim, the owner must acknowledge cancellation
+        // or settle the already claimed output. No later claim can succeed.
+        if !emit(self) {
+            return Outcome::Unconfirmed;
+        }
+        permit.finish();
+        Outcome::Settled
+    }
+}
+#[cfg(test)]
+#[test]
+fn unknown_alone_is_fail_closed() {
+    let gate = Stop(AtomicU64::new(UNKNOWN));
+    assert!(gate.try_acquire(1).is_none());
 }
 impl Permit<'_> {
     /// Last dispatch claim, ordered against request(). Already claimed work still

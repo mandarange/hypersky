@@ -9,4 +9,7 @@ tauri-build = "2"
 
 [dependencies]
 tauri = "2"
+hypersky-emergency = { path = "../../crates/emergency" }
+
+[dev-dependencies]
 hypersky-mock = { path = "../../crates/mock-supervisor" }
