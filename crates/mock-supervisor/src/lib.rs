@@ -5,6 +5,7 @@
 //! Session tags distinguish approvals in this process only, not across restarts.
 //! The test driver advances logical time. Audit and mock input traces live in memory.
 extern crate alloc;
+pub mod emergency;
 mod journal;
 pub use journal::{Finding, Intent, Journal};
 
