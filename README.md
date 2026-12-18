@@ -12,9 +12,21 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 
 ## Apple Silicon preview
 
-The manual preview workflow bundles the app separately. Its ad hoc signature does not verify the publisher. The app is not notarized by Apple, and macOS may block it.
+Check **Apple menu > About This Mac** for your chip and macOS version. This text-only preview is for Apple Silicon, not Intel. Its **ad hoc signature does not verify the publisher**. Apple has not notarized it, so macOS may block it.
 
-If a preview is available, check the app ZIP against the SHA-256 in the official release notes before extracting it. For the first launch, right-click `HyperSky.app` in Finder and choose **Open**. Launch is not guaranteed. If verification fails, macOS blocks the app or asks for credentials or permissions, stop. Keep macOS security protections enabled.
+1. When available, download `HyperSky-macos-arm64.zip` from the official release. Before extracting, run this in Terminal if you saved it in Downloads:
+
+   ```sh
+   shasum -a 256 "$HOME/Downloads/HyperSky-macos-arm64.zip"
+   ```
+
+2. Compare all 64 characters at the start of the output with the **app ZIP SHA-256** in that release. Stop if it is missing or different.
+3. In Finder, double-click the ZIP and move `HyperSky.app` to **Applications**.
+4. For the first launch from Applications:
+   - **macOS 14 Sonoma or earlier:** Right-click (or Control-click) the app and choose **Open**. Cancel any security warning.
+   - **macOS 15 Sequoia or later:** Double-click the app. Right-click > Open cannot override a security block.
+
+**Stop if blocked or asked for credentials or permissions.** Do not add exceptions or change security settings. The preview displays Korean and English text and needs no keyboard or mouse control permissions.
 
 ## Check locally
 
