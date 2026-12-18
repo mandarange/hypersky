@@ -12,9 +12,15 @@ HyperSky is a local, text-only preview with a Rust/Tauri desktop shell. It shows
 
 ## Apple Silicon preview
 
-The manual preview workflow bundles the app separately. Its ad hoc signature does not verify the publisher. The app is not notarized by Apple, and macOS may block it.
+This unnotarized preview is for **trusted testers only**. Its ad hoc signature does not verify the publisher. **macOS may block the app; if it does, it cannot be run within this guidance.** See [Apple’s app download security guidance](https://support.apple.com/ko-kr/102445).
 
-If a preview is available, check the app ZIP against the SHA-256 in the official release notes before extracting it. For the first launch, right-click `HyperSky.app` in Finder and choose **Open**. Launch is not guaranteed. If verification fails, macOS blocks the app or asks for credentials or permissions, stop. Keep macOS security protections enabled.
+Only extract the app after checking the official distribution source and the app ZIP SHA-256 against the official release notes. On macOS 14 Sonoma, start the first launch from Finder with **right-click > Open**. Select Apple’s official **“Open Anyway”** confirmation only as a trusted tester after checking the hash again. This may save an exception. Stop unconditionally for malware, corruption, credential, or permission warnings. Do not run if the hash differs or macOS blocks it. Do not weaken macOS security or add another exception.
+
+- Source/target SHA: `d729b14d770c1e3bf368ab896276514a9e2d9b7c`
+- Internal app ZIP SHA-256: `c91dbb00f412c5d1d43e022612f5a3ea5f485982ddd0c26f1a653f33e7369106`
+- External asset/run: [manifest](docs/macos-preview/manifest.txt) · [workflow run](https://github.com/mandarange/hypersky/actions/runs/50218451249)
+
+This `d729b14` text-only build does not need Accessibility or Screen Recording access. Later builds may need Accessibility only for real keyboard/mouse input and Screen Recording only for screen capture. Do not pre-authorize unused features.
 
 ## Check locally
 

@@ -1,0 +1,7 @@
+source=d729b14d770c1e3bf368ab896276514a9e2d9b7c
+artifact=HyperSky-macos-arm64.zip
+artifact_sha256=c91dbb00f412c5d1d43e022612f5a3ea5f485982ddd0c26f1a653f33e7369106
+signature=ad-hoc
+notarized=false
+workflow_run=https://github.com/mandarange/hypersky/actions/runs/50218451249
+asset_link=https://github.com/mandarange/hypersky/actions/runs/50218451249
