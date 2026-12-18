@@ -2,7 +2,6 @@
 //! One active Publish card, no queue. Only the trusted driver supplies observations.
 use hypersky_mock::{Action, Event, Job, Preview, Priority, Supervisor};
 use std::collections::BTreeSet;
-use std::io::Read;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Surface {
@@ -42,40 +41,35 @@ struct Entry {
     last: u64,
 }
 
-// Draw independent 256-bit secrets on supported Unix hosts. Never fall back to counters.
-fn random() -> Option<[u8; 32]> {
-    let mut bytes = [0; 32];
-    std::fs::File::open("/dev/urandom")
-        .ok()?
-        .read_exact(&mut bytes)
-        .ok()?;
-    Some(bytes)
-}
+// Finite, host-supplied test fixtures only. No production issuer or fallback.
+type References = std::vec::IntoIter<[u8; 32]>;
 pub(super) struct Gate<O> {
     owner: Supervisor,
     observer: O,
     binding: (Surface, u64),
     active: Option<Entry>,
     boot: [u8; 32],
+    references: References,
     used: BTreeSet<[u8; 32]>,
     epoch: u64,
     stopped: bool,
 }
 impl<O: Observer> Gate<O> {
-    pub fn new(observer: O, binding: (Surface, u64)) -> Option<Self> {
+    pub fn new(observer: O, binding: (Surface, u64), mut references: References) -> Option<Self> {
         Some(Self {
             owner: Supervisor::default(),
             observer,
             binding,
             active: None,
-            boot: random()?,
+            boot: references.next()?,
+            references,
             used: BTreeSet::new(),
             epoch: 1,
             stopped: false,
         })
     }
     fn mint(&mut self) -> Option<String> {
-        let bytes = random()?;
+        let bytes = self.references.next()?;
         if self.used.len() >= 4096 || bytes == self.boot || !self.used.insert(bytes) {
             return None;
         }

@@ -28,7 +28,18 @@ const BASE: Sample = Sample {
     tick: 0,
 };
 fn setup() -> (Gate<Feed>, String) {
-    let mut g = Gate::new(Feed(Some(BASE), 0), (MAIN, 11)).unwrap();
+    fixture(1)
+}
+fn fixture(boot: u8) -> (Gate<Feed>, String) {
+    let references = (0..16)
+        .map(|n| {
+            let mut bytes = [boot; 32];
+            bytes[31] = n;
+            bytes
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
+    let mut g = Gate::new(Feed(Some(BASE), 0), (MAIN, 11), references).unwrap();
     let card = g.present(PLAN).unwrap();
     assert_eq!(card.summary, PLAN);
     let key = card.approve.clone().unwrap();
@@ -43,9 +54,17 @@ fn terminal(g: &Gate<Feed>, event: Event) {
     assert!(g.active.is_none());
 }
 #[test]
+fn exhausted_or_duplicate_references_block() {
+    for values in [vec![[1; 32]], vec![[1; 32], [2; 32], [2; 32], [3; 32]]] {
+        let mut g = Gate::new(Feed(Some(BASE), 0), (MAIN, 11), values.into_iter()).unwrap();
+        assert!(g.present(PLAN).is_none());
+        terminal(&g, Event::Cancelled);
+    }
+}
+#[test]
 fn stale_capability() {
     let (mut g, key) = setup();
-    let (mut other, other_key) = setup();
+    let (mut other, other_key) = fixture(2);
     assert_ne!(g.boot, other.boot);
     assert!(key != other_key);
     assert!(!other.decide(MAIN, Approve, &key));
@@ -117,7 +136,12 @@ fn host_evidence_only() {
             ..BASE
         }),
     ] {
-        let mut blank = Gate::new(Feed(changed, 0), (MAIN, 11)).unwrap();
+        let mut blank = Gate::new(
+            Feed(changed, 0),
+            (MAIN, 11),
+            vec![[1; 32], [2; 32], [3; 32], [4; 32]].into_iter(),
+        )
+        .unwrap();
         assert!(blank.present(PLAN).is_none());
         terminal(&blank, Event::Cancelled);
         let (mut g, key) = setup();
