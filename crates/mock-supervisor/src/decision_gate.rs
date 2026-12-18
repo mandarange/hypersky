@@ -13,6 +13,8 @@ pub(super) struct Surface {
 pub(super) struct Sample {
     pub surface: Surface,
     pub instance: u64,
+    // Host proof of uninterrupted lifetime; absent on any observation gap.
+    pub lifetime: Option<u64>,
     pub epoch: u64,
     pub foreground: bool,
     pub permitted: bool,
@@ -93,6 +95,10 @@ impl<O: Observer> Gate<O> {
         self.active = None;
         self.owner.stop();
     }
+    // A recreated main surface always retires this binding, even if every ID repeats.
+    pub fn recreated(&mut self) {
+        self.stop();
+    }
     pub fn departure(&mut self) {
         self.cancel();
         if let Some(next) = self.epoch.checked_add(1) {
@@ -118,6 +124,7 @@ impl<O: Observer> Gate<O> {
                 && s.surface.window != 0
                 && s.surface.webview != 0
                 && s.instance != 0
+                && s.lifetime.is_some_and(|id| id != 0)
                 && s.foreground
                 && s.permitted
                 && s.observed == job.preview

@@ -21,6 +21,7 @@ const PLAN: Preview = Preview {
 const BASE: Sample = Sample {
     surface: MAIN,
     instance: 11,
+    lifetime: Some(1),
     epoch: 1,
     foreground: true,
     permitted: true,
@@ -59,6 +60,48 @@ fn exhausted_or_duplicate_references_block() {
         let mut g = Gate::new(Feed(Some(BASE), 0), (MAIN, 11), values.into_iter()).unwrap();
         assert!(g.present(PLAN).is_none());
         terminal(&g, Event::Cancelled);
+    }
+}
+#[test]
+fn recreated_surface_retires_identical_ids() {
+    let (mut g, key) = setup();
+    let deny = g.active.as_ref().unwrap().card.deny.clone();
+    let cancel = g.active.as_ref().unwrap().card.cancel.clone();
+    g.recreated();
+    terminal(&g, Event::Cancelled);
+    assert!(!g.decide(MAIN, Approve, &key));
+    assert!(!g.decide(MAIN, Deny, &deny));
+    assert!(!g.decide(MAIN, Cancel, &cancel));
+    assert!(g.present(PLAN).is_none());
+    let (mut g, key) = setup();
+    assert!(g.decide(MAIN, Approve, &key));
+    g.recreated();
+    assert!(!g.dispatch());
+    terminal(&g, Event::Cancelled);
+}
+#[test]
+fn lifetime_proof_required_even_when_instance_repeats() {
+    for lifetime in [None, Some(0), Some(2)] {
+        let sample = Some(Sample { lifetime, ..BASE });
+        if lifetime != Some(2) {
+            let mut g = Gate::new(
+                Feed(sample, 0),
+                (MAIN, 11),
+                vec![[1; 32], [2; 32], [3; 32], [4; 32]].into_iter(),
+            )
+            .unwrap();
+            assert!(g.present(PLAN).is_none());
+            terminal(&g, Event::Cancelled);
+        }
+        let (mut g, key) = setup();
+        g.observer.0 = sample;
+        assert!(!g.decide(MAIN, Approve, &key));
+        terminal(&g, Event::Cancelled);
+        let (mut g, key) = setup();
+        assert!(g.decide(MAIN, Approve, &key));
+        g.observer.0 = sample;
+        assert!(!g.dispatch());
+        terminal(&g, Event::Blocked);
     }
 }
 #[test]
