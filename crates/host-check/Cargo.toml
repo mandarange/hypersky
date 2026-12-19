@@ -1,0 +1,11 @@
+[package]
+name = "hypersky-host-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+
+[dependencies]
+hypersky-mock = { path = "../mock-supervisor" }

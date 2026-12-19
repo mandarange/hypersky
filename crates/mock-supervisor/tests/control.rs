@@ -176,6 +176,135 @@ fn p0_fifo_and_stale_approval_for_identical_request() {
 }
 
 #[test]
+fn stop_is_observed_by_each_supervisor_entry_point() {
+    let p = preview(Send);
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut submitter = Supervisor::with_stop(gate.clone());
+    gate.request();
+    assert_eq!(submitter.submit(P1, p), Err(Reject::Stopped));
+    assert!(submitter.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut starter = Supervisor::with_stop(gate.clone());
+    starter.submit(P1, p).unwrap();
+    gate.request();
+    assert!(starter.start().is_none());
+    assert!(starter.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut approver = Supervisor::with_stop(gate.clone());
+    let job = approver.submit(P1, p).unwrap();
+    assert_eq!(approver.start(), Some(job));
+    gate.request();
+    assert!(!approver.approve(job));
+    assert!(approver.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut denier = Supervisor::with_stop(gate.clone());
+    let job = denier.submit(P1, p).unwrap();
+    assert_eq!(denier.start(), Some(job));
+    gate.request();
+    assert!(!denier.deny(job));
+    assert!(denier.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut canceller = Supervisor::with_stop(gate.clone());
+    let job = canceller.submit(P1, p).unwrap();
+    gate.request();
+    assert!(!canceller.cancel(job));
+    assert!(canceller.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let db = Journal::default();
+    let mut backuper = Supervisor::with_stop(gate.clone()).with_journal(&db);
+    let job = backuper.submit_intent(P1, p, db.original(1, p)).unwrap();
+    assert_eq!(backuper.start(), Some(job));
+    gate.request();
+    assert!(!backuper.try_backup(job));
+    assert!(backuper.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut advancer = Supervisor::with_stop(gate.clone());
+    let job = advancer.submit(P1, p).unwrap();
+    assert_eq!(advancer.start(), Some(job));
+    gate.request();
+    advancer.advance(1);
+    assert!(advancer.audit().contains(&(0, Stopped)));
+
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut committer = Supervisor::with_stop(gate.clone());
+    let job = committer.submit(P1, p).unwrap();
+    assert_eq!(committer.start(), Some(job));
+    assert!(committer.approve(job));
+    gate.request();
+    assert!(!committer.commit(job, Some(p), true));
+    assert!(committer.inputs().is_empty());
+    assert!(committer.audit().contains(&(0, Stopped)));
+    assert!(committer.audit().contains(&(job.id, Cancelled)));
+}
+
+#[test]
+fn commit_after_dispatch_requires_live_dispatched_permit() {
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut s = Supervisor::with_stop(gate.clone());
+    let p = preview(Publish);
+    let job = s.submit(P1, p).unwrap();
+    assert_eq!(s.start(), Some(job));
+    assert!(s.approve(job));
+
+    let other_gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let other_permit = other_gate.try_acquire(1).unwrap();
+    assert!(other_permit.dispatch());
+    assert!(!s.commit_after_dispatch(job, Some(p), true, &other_permit));
+    assert!(s.inputs().is_empty());
+
+    let permit = gate.try_acquire(1).unwrap();
+    assert!(!s.commit_after_dispatch(job, Some(p), true, &permit));
+    assert!(s.inputs().is_empty());
+    assert!(permit.dispatch());
+    assert!(s.commit_after_dispatch(job, Some(p), true, &permit));
+    assert_eq!(s.inputs(), &[job.id]);
+
+    let next = s.submit(P1, p).unwrap();
+    assert_eq!(s.start(), Some(next));
+    assert!(s.approve(next));
+    assert!(!s.commit_after_dispatch(next, Some(p), true, &permit));
+    assert_eq!(s.inputs(), &[job.id]);
+    permit.finish();
+    assert!(!gate.unconfirmed());
+}
+
+#[test]
+fn menu_after_dispatch_is_not_an_acknowledgement() {
+    let gate = hypersky_mock::emergency::Stop::default();
+    let permit = gate.try_acquire(1).unwrap();
+    assert!(permit.dispatch());
+    assert!(gate.request());
+    assert!(gate.is_requested() && gate.unconfirmed());
+    assert!(!permit.dispatch());
+    permit.finish();
+    assert!(!gate.unconfirmed());
+    assert!(gate.try_acquire(2).is_none());
+}
+
+#[test]
+fn plain_commit_after_external_stop_is_cancelled_not_blocked() {
+    let gate = std::sync::Arc::new(hypersky_mock::emergency::Stop::default());
+    let mut s = Supervisor::with_stop(gate.clone());
+    let p = preview(Publish);
+    let job = s.submit(P1, p).unwrap();
+    assert_eq!(s.start(), Some(job));
+    assert!(s.approve(job));
+    gate.request();
+    assert!(!s.commit(job, Some(p), true));
+    assert!(s.inputs().is_empty());
+    assert!(s.audit().contains(&(0, Stopped)));
+    assert!(s.audit().contains(&(job.id, Cancelled)));
+    assert!(!s.audit().contains(&(job.id, Blocked)));
+}
+
+#[test]
 fn approval_is_bound_to_session_and_request() {
     let p = preview(Send);
     let db = Journal::default();

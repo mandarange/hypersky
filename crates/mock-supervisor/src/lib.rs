@@ -5,6 +5,7 @@
 //! Session tags distinguish approvals in this process only, not across restarts.
 //! The test driver advances logical time. Audit and mock input traces live in memory.
 extern crate alloc;
+pub use hypersky_emergency as emergency;
 mod journal;
 pub use journal::{Finding, Intent, Journal};
 
@@ -64,6 +65,13 @@ pub struct Job {
     pub id: u64,
     pub priority: Priority,
     pub preview: Preview,
+}
+
+impl Job {
+    /// Session generation used to reject approvals from an earlier owner.
+    pub fn generation(self) -> u64 {
+        self.session.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,11 +141,53 @@ pub struct Supervisor {
     waiting: bool,
     remaining: Option<u64>,
     stopped: bool,
+    gate: alloc::sync::Arc<emergency::Stop>,
+    output_sequence: u64,
     audit: Vec<(u64, Event)>,
     mock_inputs: Vec<u64>,
+    #[cfg(test)]
+    stop_before_cancel: bool,
 }
 
 impl Supervisor {
+    /// Bind the owner to the same stop gate as the native menu or input adapter.
+    pub fn with_stop(gate: alloc::sync::Arc<emergency::Stop>) -> Self {
+        Self {
+            gate,
+            ..Self::default()
+        }
+    }
+
+    fn record_output_after_dispatch(&mut self, id: u64, backup: bool) -> bool {
+        let Some(sequence) = self.output_sequence.checked_add(1) else {
+            return false;
+        };
+        self.output_sequence = sequence;
+        if backup {
+            self.backups.push(id);
+        } else {
+            self.mock_inputs.push(id);
+        }
+        true
+    }
+
+    fn record_output(&mut self, id: u64, backup: bool) -> bool {
+        let Some(sequence) = self.output_sequence.checked_add(1) else {
+            return false;
+        };
+        let gate = alloc::sync::Arc::clone(&self.gate);
+        let settled = gate.output(sequence, |_| true) == emergency::Outcome::Settled;
+        if settled {
+            self.output_sequence = sequence;
+            if backup {
+                self.backups.push(id);
+            } else {
+                self.mock_inputs.push(id);
+            }
+        }
+        settled
+    }
+
     /// The host owns the policy. Change it by stopping this session and creating another.
     pub fn with_policy(policy: Policy) -> Self {
         Self {
@@ -167,7 +217,8 @@ impl Supervisor {
     }
     /// Mock proposal call only. Never dispatches input or grants approval.
     pub fn try_backup(&mut self, job: Job) -> bool {
-        if self.stopped
+        if self.observe_stop()
+            || self.stopped
             || !self.ready(job, false)
             || self.active != Some(job)
             || job.preview.action != Action::Send
@@ -176,8 +227,7 @@ impl Supervisor {
         {
             return false;
         }
-        self.backups.push(job.id);
-        true
+        self.record_output(job.id, true)
     }
     pub fn backup_calls(&self) -> &[u64] {
         &self.backups
@@ -197,7 +247,7 @@ impl Supervisor {
         preview: Preview,
         intent: Option<Intent>,
     ) -> Result<Job, Reject> {
-        if self.stopped {
+        if self.observe_stop() {
             return Err(Reject::Stopped);
         }
         if preview.target == 0 || preview.scope == 0 || preview.content_revision == 0 {
@@ -212,8 +262,9 @@ impl Supervisor {
         self.sequence = id;
         if priority == Priority::P0 {
             if let Some(job) = self.active {
-                if job.priority != Priority::P0 {
-                    self.cancel(job);
+                // Cancellation may have observed stop and drained the queue.
+                if job.priority != Priority::P0 && !self.cancel(job) {
+                    return Err(Reject::Stopped);
                 }
             }
         }
@@ -230,7 +281,7 @@ impl Supervisor {
     }
 
     pub fn start(&mut self) -> Option<Job> {
-        if self.stopped || self.active.is_some() {
+        if self.observe_stop() || self.active.is_some() {
             return None;
         }
         let index = (0..self.queue.len()).min_by_key(|&i| self.queue[i].priority)?;
@@ -257,7 +308,7 @@ impl Supervisor {
     }
 
     pub fn approve(&mut self, shown: Job) -> bool {
-        if !self.waiting || self.active != Some(shown) {
+        if self.observe_stop() || !self.waiting || self.active != Some(shown) {
             return false;
         }
         self.waiting = false;
@@ -267,7 +318,7 @@ impl Supervisor {
 
     /// Reject a pending request or withdraw consent before dispatch.
     pub fn deny(&mut self, shown: Job) -> bool {
-        if self.active != Some(shown) || self.remaining.is_none() {
+        if self.observe_stop() || self.active != Some(shown) || self.remaining.is_none() {
             return false;
         }
         self.finish(shown.id, Event::Denied);
@@ -275,6 +326,9 @@ impl Supervisor {
     }
 
     pub fn advance(&mut self, ticks: u64) {
+        if self.observe_stop() {
+            return;
+        }
         if let (Some(job), Some(left)) = (self.active, self.remaining) {
             if ticks >= left {
                 self.finish(job.id, Event::Expired);
@@ -292,11 +346,24 @@ impl Supervisor {
         self.audit.push((id, Event::Cleaned));
     }
 
-    pub fn commit(&mut self, command: Job, observed: Option<Preview>, permitted: bool) -> bool {
-        let Some(job) = self.active else {
+    /// Check the owner-held decision before spending a dispatch slot. No effect or reservation.
+    pub fn dispatch_ready(&self, command: Job) -> bool {
+        !self.stopped && self.active == Some(command) && !self.waiting
+    }
+
+    fn commit_impl(
+        &mut self,
+        command: Job,
+        observed: Option<Preview>,
+        permitted: bool,
+        permit: Option<&emergency::Permit<'_>>,
+    ) -> bool {
+        let job = command;
+        if self.observe_stop() || !self.dispatch_ready(job) {
             return false;
-        };
-        if self.stopped || job != command || self.waiting {
+        }
+        let already_dispatched = permit.is_some_and(|p| p.is_dispatched_for(&self.gate));
+        if permit.is_some() && (!already_dispatched || !permit.is_some_and(|p| p.consume())) {
             return false;
         }
         let sending = job.preview.action == Action::Send;
@@ -306,7 +373,15 @@ impl Supervisor {
             return false;
         }
         if job.preview.action != Action::Read {
-            self.mock_inputs.push(job.id);
+            let output = if already_dispatched {
+                self.record_output_after_dispatch(job.id, false)
+            } else {
+                self.record_output(job.id, false)
+            };
+            if !output {
+                self.finish(job.id, Event::Blocked);
+                return false;
+            }
         }
         let outcome = if sending {
             match self.receipt {
@@ -332,7 +407,29 @@ impl Supervisor {
         true
     }
 
+    /// Commit after the caller has already claimed the shared emergency permit.
+    pub fn commit_after_dispatch(
+        &mut self,
+        command: Job,
+        observed: Option<Preview>,
+        permitted: bool,
+        permit: &emergency::Permit<'_>,
+    ) -> bool {
+        self.commit_impl(command, observed, permitted, Some(permit))
+    }
+
+    pub fn commit(&mut self, command: Job, observed: Option<Preview>, permitted: bool) -> bool {
+        self.commit_impl(command, observed, permitted, None)
+    }
+
     pub fn cancel(&mut self, command: Job) -> bool {
+        #[cfg(test)]
+        if core::mem::take(&mut self.stop_before_cancel) {
+            self.gate.request();
+        }
+        if self.observe_stop() {
+            return false;
+        }
         if self.active == Some(command) {
             self.finish(command.id, Event::Cancelled);
             return true;
@@ -345,11 +442,20 @@ impl Supervisor {
         false
     }
 
+    /// The menu latches immediately. Only the owner drains and audits on its next turn.
+    pub fn observe_stop(&mut self) -> bool {
+        if self.gate.is_requested() {
+            self.stop();
+        }
+        self.stopped
+    }
+
     pub fn stop(&mut self) {
         if self.stopped {
             return;
         }
         self.stopped = true;
+        self.gate.request();
         // Job IDs start at one. Zero identifies a session-wide event.
         self.audit.push((0, Event::Stopped));
         if let Some(job) = self.active {
@@ -358,5 +464,72 @@ impl Supervisor {
         for job in self.queue.drain(..) {
             self.audit.push((job.id, Event::Cancelled));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_during_p0_preemption_of_p1_rejects_interrupt() {
+        check_stopped_preemption(Priority::P1);
+    }
+
+    #[test]
+    fn stop_during_p0_preemption_of_p2_rejects_interrupt() {
+        check_stopped_preemption(Priority::P2);
+    }
+
+    fn check_stopped_preemption(priority: Priority) {
+        let mut owner = Supervisor::default();
+        let preview = Preview {
+            action: Action::Save,
+            target: 1,
+            scope: 1,
+            content_revision: 1,
+        };
+        let active = owner.submit(priority, preview).unwrap();
+        assert_eq!(owner.start(), Some(active));
+        assert!(owner.approve(active));
+        let pending = owner.submit(Priority::P2, preview).unwrap();
+        let mark = owner.audit().len();
+
+        // The menu wins after submit's first stop check, just as cancel begins.
+        owner.stop_before_cancel = true;
+        let result = owner.submit(Priority::P0, preview);
+        assert!(owner.stopped && owner.gate.is_requested());
+        assert_eq!((result, owner.queue.len()), (Err(Reject::Stopped), 0));
+        assert!(owner.active.is_none());
+        assert!(owner.start().is_none());
+        assert!(!owner.commit(active, Some(preview), true));
+        owner.stop();
+        assert!(owner.inputs().is_empty());
+        assert!(owner.backup_calls().is_empty());
+        assert_eq!(
+            owner
+                .audit()
+                .iter()
+                .filter(|event| **event == (active.id, Event::Cancelled))
+                .count(),
+            1
+        );
+        assert_eq!(
+            owner
+                .audit()
+                .iter()
+                .filter(|event| **event == (0, Event::Stopped))
+                .count(),
+            1
+        );
+        assert_eq!(
+            &owner.audit()[mark..],
+            &[
+                (0, Event::Stopped),
+                (active.id, Event::Cancelled),
+                (active.id, Event::Cleaned),
+                (pending.id, Event::Cancelled),
+            ]
+        );
     }
 }
