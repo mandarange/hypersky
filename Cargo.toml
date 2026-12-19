@@ -1,0 +1,3 @@
+[workspace]
+members = ["apps/desktop", "crates/mock-supervisor", "crates/host-check", "crates/emergency"]
+resolver = "2"

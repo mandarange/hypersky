@@ -1,0 +1,167 @@
+name: macOS Tauri preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Independently reviewed full commit SHA (input does not grant approval)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'mandarange/hypersky' && github.repository_id == '1500104096' &&
+      github.event.repository.visibility == 'public' && github.event.repository.fork == false &&
+      github.ref_protected && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') &&
+      github.sha == inputs.source_sha
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+    steps:
+      - name: Check exact dispatch and native architecture
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" = "$GITHUB_SHA" ]] || exit 1
+          [[ "$RUNNER_ARCH" = ARM64 && "$(uname -m)" = arm64 ]] || exit 1
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/preview-target" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify checkout and test locked sources
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git diff --exit-code HEAD -- Cargo.lock
+          sh scripts/smoke.sh
+          python3 -I -S -O tests/discovery/check.py
+          node --test tests/frontend/web-i18n.test.mjs
+          cargo test --workspace --locked
+
+      - name: Verify pinned Tauri CLI and bundle without signing
+        working-directory: apps/desktop
+        run: |
+          cli="$RUNNER_TEMP/cargo-tauri"
+          archive="$cli.zip"
+          curl --fail --silent --show-error --location --proto '=https' \
+            https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-aarch64-apple-darwin.zip -o "$archive"
+          echo "226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468  $archive" | shasum -a 256 -c -
+          unzip -p "$archive" cargo-tauri > "$cli"
+          chmod 700 "$cli"
+          export PATH="$RUNNER_TEMP:$PATH"
+          cargo tauri --version | grep -E '^(cargo[- ])?tauri(-cli)? 2\.13\.1$'
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/builder --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo tauri build --target aarch64-apple-darwin --bundles app --no-sign -- --locked
+          git diff --exit-code HEAD -- ../../Cargo.lock
+
+      - name: Inspect unsigned bundle, sign ad hoc and verify before and after ZIP
+        run: |
+          set -eu
+          bundle="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/macos"
+          output="$RUNNER_TEMP/verified"
+          mkdir "$output"
+          cd "$output"
+          python3 -I - "$bundle" <<'PY'
+          import os, plistlib, re, subprocess, sys, zipfile
+          from pathlib import Path
+
+          def require(ok):
+              if not ok:
+                  raise SystemExit('Unexpected preview contents or metadata')
+
+          def read(*args):
+              return subprocess.check_output(args, text=True).strip()
+
+          def inspect(root, *, signed):
+              app = root / 'HyperSky.app'
+              require(list(root.iterdir()) == [app] and not app.is_symlink())
+              entries = list(app.rglob('*'))
+              require(not any(p.is_symlink() for p in entries))
+              info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+              require(info['CFBundleIdentifier'] == 'com.mandarange.hypersky')
+              require(info['CFBundleShortVersionString'] == '0.1.0')
+              name = info['CFBundleExecutable']
+              require(name in ('hypersky', 'HyperSky'))
+              exe = app / 'Contents/MacOS' / name
+              icons = list((app / 'Contents/Resources').glob('*.icns'))
+              require(len(icons) == 1)
+              expected = {app / 'Contents', app / 'Contents/MacOS', app / 'Contents/Resources',
+                          app / 'Contents/Info.plist', exe, icons[0]}
+              files = [exe, icons[0], app / 'Contents/Info.plist']
+              if signed:
+                  seal = app / 'Contents/_CodeSignature/CodeResources'
+                  expected.update({seal.parent, seal})
+                  files.append(seal)
+              require(set(entries) == expected and os.access(exe, os.X_OK))
+              for p in files:
+                  require(p.is_file() and p.stat().st_size > 0)
+                  require(not re.search(rb'/Users/[^/\s]+/|/private/var/folders/|BEGIN [A-Z ]*PRIVATE KEY|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{20,}', p.read_bytes()))
+              require('Mach-O' in read('file', '-b', exe) and read('lipo', '-archs', exe) == 'arm64')
+              libs = read('otool', '-L', exe).splitlines()[1:]
+              require(libs and all(s.strip().startswith(('/System/Library/', '/usr/lib/')) for s in libs))
+              target = app if signed else exe
+              sig = subprocess.run(['/usr/bin/codesign', '-dv', '--verbose=4', target],
+                                   capture_output=True, text=True)
+              if sig.returncode == 0:
+                  lines = sig.stderr.splitlines()
+                  require('Signature=adhoc' in lines and 'Authority=' not in sig.stderr)
+                  require(not subprocess.check_output(['/usr/bin/codesign', '-d', '--entitlements', '-', target]))
+                  if signed:
+                      require('Identifier=com.mandarange.hypersky' in lines)
+                      require('TeamIdentifier=not set' in lines)
+                      read('/usr/bin/codesign', '--verify', '--strict', app)
+                      print('Verified ad hoc app bundle')
+                  else:
+                      # Verify the linker signature without treating the unsealed app as signed.
+                      import shutil, tempfile
+                      with tempfile.TemporaryDirectory() as tmp:
+                          standalone = shutil.copyfile(exe, Path(tmp) / name)
+                          read('/usr/bin/codesign', '--verify', standalone)
+              else:
+                  require(not signed and 'not signed at all' in sig.stderr)
+              return app
+
+          root = Path(sys.argv[1])
+          source = inspect(root, signed=False)
+          read('/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', source)
+          inspect(root, signed=True)
+          archive = 'HyperSky-macos-arm64.zip'
+          read('ditto', '-c', '-k', '--norsrc', '--keepParent', source, archive)
+          with zipfile.ZipFile(archive) as z:
+              require(z.testzip() is None and len(set(z.namelist())) == len(z.namelist()))
+              require(all(n.startswith('HyperSky.app/') and '..' not in n.split('/') for n in z.namelist()))
+          unpack = Path(os.environ['RUNNER_TEMP']) / 'unpacked'
+          unpack.mkdir()
+          read('ditto', '-x', '-k', archive, unpack)
+          read('diff', '-rq', source, inspect(unpack, signed=True))
+          PY
+          {
+            shasum -a 256 HyperSky-macos-arm64.zip
+            printf 'source=%s\nrun=%s\n' "$SOURCE_SHA" "$GITHUB_RUN_ID"
+            printf '%s\n' 'signature=ad-hoc' 'notarized=false'
+            sw_vers -productVersion
+            rustc -vV
+            xcodebuild -version
+          } > manifest.txt
+          test -s manifest.txt && test -s HyperSky-macos-arm64.zip || exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hypersky-macos-arm64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/verified/HyperSky-macos-arm64.zip
+            ${{ runner.temp }}/verified/manifest.txt
+          if-no-files-found: error
+          retention-days: 1
