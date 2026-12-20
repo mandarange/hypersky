@@ -1,7 +1,49 @@
 use hooks::BOUND;
 
+#[test]
+fn missing_owner_evidence_rejects_presentation() {
+    let o = OwnerFactory::default().start(Arc::default()).unwrap();
+    o.host().submit(save_request(1)).unwrap();
+    assert_eq!(o.host().start(), Err(StopCode::Rejected));
+    finish(o, 0);
+}
+
+#[test]
+fn send_is_closed_without_a_durable_origin() {
+    let o = owner();
+    let mut r = save_request(1);
+    r.preview.action = Action::Send;
+    assert_eq!(o.host().submit(r), Err(StopCode::Rejected));
+    finish(o, 0);
+}
+
+#[test]
+fn request_identity_survives_cancellation() {
+    let o = owner();
+    let job = start(&o);
+    o.ui().cancel(job.id).unwrap();
+    assert_eq!(o.host().submit(save_request(1)), Err(StopCode::Rejected));
+    assert_eq!(o.host().submit(save_request(0)), Err(StopCode::Rejected));
+    finish(o, 0);
+}
+
+fn observed(preview: Preview) -> Observation {
+    Observation {
+        preview,
+        instance: 1,
+        foreground: true,
+        permitted: true,
+    }
+}
+fn watch(state: &SharedStop) {
+    state
+        .surface
+        .replace(Some(observed(save_request(1).preview)));
+}
 fn owner() -> OwnerHandle {
-    OwnerFactory::default().start(Arc::default()).unwrap()
+    let state = Arc::<SharedStop>::default();
+    watch(&state);
+    OwnerFactory::default().start(state).unwrap()
 }
 
 #[test]
@@ -11,13 +53,11 @@ fn owner_output_uses_the_injected_emergency_gate() {
         emergency: Arc::clone(&menu),
         ..Default::default()
     });
+    watch(&stop);
     let owner = OwnerFactory::default().start(stop).unwrap();
     let job = approved(&owner);
     menu.request();
-    assert_eq!(
-        owner.host().commit(job, job.preview, true),
-        Err(StopCode::Stopped)
-    );
+    assert_eq!(owner.host().commit(job), Err(StopCode::Stopped));
     assert!(menu.is_requested());
     assert_eq!(owner.join().unwrap().effects, 0);
 }
@@ -51,7 +91,7 @@ fn approved(o: &OwnerHandle) -> Job {
     job
 }
 fn commit_request(o: &OwnerHandle, job: Job) -> Receiver<HostResponse> {
-    raw(o, HostCommand::Commit(job, job.preview, true))
+    raw(o, HostCommand::Commit(job))
 }
 fn raw(o: &OwnerHandle, command: HostCommand) -> Receiver<HostResponse> {
     let (tx, rx) = sync_channel(1);
@@ -105,6 +145,7 @@ fn revoke(ui: &UiPort, id: u64, cancel: bool) -> Result<(), StopCode> {
 fn owner_thread_constructs_supervisor() {
     let factory = Arc::new(OwnerFactory::default());
     let stop = Arc::<SharedStop>::default();
+    watch(&stop);
     let init = stop.hooks.arm(Point::Initialized);
     let f = factory.clone();
     let state = stop.clone();
@@ -165,7 +206,7 @@ fn stop_flag_preempts_full_inbox() {
     }
     assert_eq!(o.host().submit(save_request(33)), Err(StopCode::Full));
     let pause = o.stop.hooks.arm(Point::Command);
-    let cmd = HostCommand::Commit(job, job.preview, true);
+    let cmd = HostCommand::Commit(job);
     let executing = raw(&o, cmd);
     pause.wait();
     let pending = fill(&o, cmd);
@@ -212,7 +253,7 @@ fn undeliverable_revoke_stops_queued_commit() {
         let pause = o.stop.hooks.arm(Point::Command);
         let executing = raw(&o, HostCommand::Ready);
         pause.wait();
-        let pending = fill(&o, HostCommand::Commit(job, job.preview, true));
+        let pending = fill(&o, HostCommand::Commit(job));
         assert_eq!(revoke(o.ui(), job.id, cancel), Err(StopCode::Stopping));
         assert!(
             o.stop.is_requested(),
@@ -244,7 +285,7 @@ fn stop_flag_blocks_commit_before_effect() {
         let o = owner();
         let job = approved(&o);
         let pause = o.stop.hooks.arm(point);
-        let result = raw(&o, HostCommand::Commit(job, job.preview, true));
+        let result = raw(&o, HostCommand::Commit(job));
         pause.wait();
         assert_eq!(o.stop.hooks.grants.load(Ordering::Acquire), grants);
         assert!(o.stop.request());
@@ -255,10 +296,7 @@ fn stop_flag_blocks_commit_before_effect() {
             Ok(HostResponse::Rejected(StopCode::Stopped))
         );
         assert!(o.stop.is_requested());
-        assert_eq!(
-            o.host().commit(job, job.preview, true),
-            Err(StopCode::Stopped)
-        );
+        assert_eq!(o.host().commit(job), Err(StopCode::Stopped));
         let stop = finish(o, 0);
         assert_eq!(stop.hooks.grants.load(Ordering::Acquire), grants);
     }
@@ -270,7 +308,7 @@ fn stop_flag_blocks_commit_before_effect() {
         .try_send(Command::Ui(UiRequest::Cancel(job.id), tx))
         .unwrap();
     pause.wait();
-    let late = raw(&o, HostCommand::Commit(job, job.preview, true));
+    let late = raw(&o, HostCommand::Commit(job));
     pause.release();
     assert!(matches!(rx.recv_timeout(BOUND), Ok(UiResponse::Accepted)));
     assert_eq!(
@@ -280,12 +318,9 @@ fn stop_flag_blocks_commit_before_effect() {
     finish(o, 0);
     let o = owner();
     let job = approved(&o);
-    o.host().commit(job, job.preview, true).unwrap();
+    o.host().commit(job).unwrap();
     assert_eq!(o.stop().unwrap().effects, 1);
-    assert_eq!(
-        o.host().commit(job, job.preview, true),
-        Err(StopCode::Stopped)
-    );
+    assert_eq!(o.host().commit(job), Err(StopCode::Stopped));
     let stop = finish(o, 1);
     assert_eq!(stop.hooks.grants.load(Ordering::Acquire), 1);
 }
@@ -335,10 +370,7 @@ fn channel_disconnect_fails_closed() {
     before.release();
     replied.wait();
     assert!(o.stop.is_requested());
-    assert_eq!(
-        o.host().commit(job, job.preview, true),
-        Err(StopCode::Stopped)
-    );
+    assert_eq!(o.host().commit(job), Err(StopCode::Stopped));
     replied.release();
     let stop = finish(o, 0);
     assert!(stop.hooks.audit.get().unwrap().ends_with(&[
@@ -400,7 +432,7 @@ fn shutdown_closes_active_work() {
             cleanup.wait();
             assert!(confirmation.get().is_none());
             if let Some((job, _)) = work {
-                assert_eq!(host.commit(job, job.preview, true), Err(StopCode::Stopped));
+                assert_eq!(host.commit(job), Err(StopCode::Stopped));
             }
             cleanup.release();
             joined.wait();
@@ -461,7 +493,7 @@ fn timeout_does_not_retry() {
                 if ui {
                     port.snapshot().map(|_| ())
                 } else {
-                    host.commit(job, job.preview, true)
+                    host.commit(job)
                 }
             });
             expiry.wait();
@@ -475,10 +507,7 @@ fn timeout_does_not_retry() {
                 o.host().confirm_approval(check(job)),
                 Err(StopCode::Stopped)
             );
-            assert_eq!(
-                o.host().commit(job, job.preview, true),
-                Err(StopCode::Stopped)
-            );
+            assert_eq!(o.host().commit(job), Err(StopCode::Stopped));
             assert_eq!(o.ui().snapshot(), Err(StopCode::Stopping));
             // Count real free slots, not calls to an instrumented helper. Even a raw resend occupies one.
             let pending = fill(&o, HostCommand::Ready);
@@ -501,10 +530,11 @@ fn timeout_does_not_retry() {
 fn owner_failure_does_not_restart() {
     let factory = OwnerFactory::default();
     let state = Arc::<SharedStop>::default();
+    watch(&state);
     let mut o = factory.start(state.clone()).unwrap();
     let job = approved(&o);
     state.hooks.fail_owner.store(true, Ordering::Release);
-    let result = raw(&o, HostCommand::Commit(job, job.preview, true));
+    let result = raw(&o, HostCommand::Commit(job));
     assert_eq!(
         result.recv_timeout(BOUND),
         Err(RecvTimeoutError::Disconnected)
@@ -539,10 +569,7 @@ fn closed_values_keep_ports_separate() {
     let o = owner();
     let job = start(&o);
     o.ui().request_approval(job.id).unwrap();
-    assert_eq!(
-        o.host().commit(job, job.preview, true),
-        Err(StopCode::Rejected)
-    );
+    assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
     assert_eq!(o.ui().snapshot().unwrap().effects, 0);
     let state = finish(o, 0);
     assert!(!state
@@ -594,15 +621,15 @@ fn approval_revalidates_preview_and_generation() {
         },
     ] {
         assert_eq!(o.host().confirm_approval(bad), Err(StopCode::Rejected));
-        assert_eq!(o.host().commit(job, p, true), Err(StopCode::Rejected));
+        assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
     }
     assert_eq!(o.ui().snapshot().unwrap().effects, 0);
     assert_eq!(o.stop.hooks.grants.load(Ordering::Acquire), 0);
     o.host().confirm_approval(good).unwrap();
     assert_eq!(o.host().confirm_approval(good), Err(StopCode::Rejected));
-    o.host().commit(job, p, true).unwrap();
+    o.host().commit(job).unwrap();
     assert_eq!(o.host().confirm_approval(good), Err(StopCode::Rejected));
-    assert_eq!(o.host().commit(job, p, true), Err(StopCode::Rejected));
+    assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
     finish(o, 1);
 }
 
@@ -610,10 +637,7 @@ fn approval_revalidates_preview_and_generation() {
 fn missing_confirmation_and_foreign_session_are_rejected() {
     let o = owner();
     let job = start(&o);
-    assert_eq!(
-        o.host().commit(job, job.preview, true),
-        Err(StopCode::Rejected)
-    );
+    assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
     let other = owner();
     let foreign = approved(&other);
     assert_eq!(job.id, foreign.id);
@@ -623,10 +647,7 @@ fn missing_confirmation_and_foreign_session_are_rejected() {
         Err(StopCode::Rejected)
     );
     o.host().confirm_approval(check(job)).unwrap();
-    assert_eq!(
-        o.host().commit(foreign, job.preview, true),
-        Err(StopCode::Rejected)
-    );
+    assert_eq!(o.host().commit(foreign), Err(StopCode::Rejected));
     finish(other, 0);
     finish(o, 0);
 }
@@ -655,11 +676,22 @@ fn commit_rechecks_observation_and_permission() {
     ] {
         let o = owner();
         let job = approved(&o);
+        let pause = o.stop.hooks.arm(Point::BeforeCommit);
+        let reply = commit_request(&o, job);
+        pause.wait();
+        o.stop.surface.replace(Some(Observation {
+            preview: observed,
+            instance: 1,
+            permitted,
+            foreground: true,
+        }));
+        pause.release();
         assert_eq!(
-            o.host().commit(job, observed, permitted),
-            Err(StopCode::Rejected)
+            reply.recv_timeout(BOUND),
+            Ok(HostResponse::Rejected(StopCode::Rejected))
         );
-        assert_eq!(o.host().commit(job, p, true), Err(StopCode::Rejected));
+        watch(&o.stop);
+        assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
         assert_eq!(
             o.host().confirm_approval(check(job)),
             Err(StopCode::Rejected)
@@ -689,23 +721,18 @@ fn check_revocation() {
                 o.host().confirm_approval(check(job)),
                 Err(StopCode::Rejected)
             );
-            assert_eq!(
-                o.host().commit(job, job.preview, true),
-                Err(StopCode::Rejected)
-            );
+            assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
             assert_eq!(o.ui().snapshot().unwrap().effects, 0);
-            let next = start(&o);
+            let next = o.host().submit(save_request(2)).unwrap();
+            assert_eq!(o.host().start(), Ok(next));
             assert_ne!(job.id, next.id);
             assert_eq!(
                 o.host().confirm_approval(check(job)),
                 Err(StopCode::Rejected)
             );
-            assert_eq!(
-                o.host().commit(job, job.preview, true),
-                Err(StopCode::Rejected)
-            );
+            assert_eq!(o.host().commit(job), Err(StopCode::Rejected));
             o.host().confirm_approval(check(next)).unwrap();
-            o.host().commit(next, next.preview, true).unwrap();
+            o.host().commit(next).unwrap();
             let state = finish(o, 1);
             assert_eq!(state.hooks.inputs.get().unwrap(), &[next.id]);
             let ending = if cancel {
@@ -734,13 +761,14 @@ fn check_inactive_and_wrong_job() {
         assert_eq!(revoke(o.ui(), queued.id, cancel), Err(StopCode::Rejected));
         assert_eq!(revoke(o.ui(), 99, cancel), Err(StopCode::Rejected));
         o.host().confirm_approval(check(job)).unwrap();
-        o.host().commit(job, job.preview, true).unwrap();
+        o.host().commit(job).unwrap();
         assert_eq!(o.host().start(), Ok(queued));
         finish(o, 1);
     }
     let o = owner();
     let mut request = save_request(1);
     request.preview.action = Action::Read;
+    o.stop.surface.replace(Some(observed(request.preview)));
     let job = o.host().submit(request).unwrap();
     o.host().start().unwrap();
     assert_eq!(o.ui().deny(job.id), Err(StopCode::Rejected));
@@ -790,7 +818,7 @@ fn stop_retains_approval_watermark_and_unknown_outcomes() {
 fn approval_is_single_use_sequential_and_concurrent() {
     let o = owner();
     let job = approved(&o);
-    assert_eq!(o.host().commit(job, job.preview, true), Ok(()));
+    assert_eq!(o.host().commit(job), Ok(()));
     let late = commit_request(&o, job);
     assert_eq!(
         late.recv_timeout(BOUND),
@@ -827,6 +855,7 @@ fn menu_stop_and_owner_share_one_gate() {
         emergency: menu.clone(),
         ..Default::default()
     });
+    watch(&shared);
     let o = OwnerFactory::default().start(shared.clone()).unwrap();
     let job = approved(&o);
     let pause = shared.hooks.arm(Point::BeforeCommit);
@@ -867,7 +896,7 @@ fn priority_does_not_reorder_approval_serials() {
     for job in [high, low] {
         assert_eq!(o.host().start(), Ok(job));
         o.host().confirm_approval(check(job)).unwrap();
-        o.host().commit(job, job.preview, true).unwrap();
+        o.host().commit(job).unwrap();
     }
     let state = finish(o, 2);
     assert_eq!(state.hooks.inputs.get().unwrap(), &[high.id, low.id]);

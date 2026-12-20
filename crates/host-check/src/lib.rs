@@ -8,6 +8,11 @@ use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+mod evidence;
+use evidence::Active;
+pub use evidence::{MockSurface, Observation};
+
+const REQUEST_LIMIT: usize = 4096;
 const INBOX_CAPACITY: usize = 8;
 const IDLE_POLL: Duration = Duration::from_millis(50);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -53,6 +58,7 @@ enum UiResponse {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostRequest {
+    /// Nonzero host request identity, never reused within the owner lifetime.
     pub id: u64,
     pub priority: Priority,
     pub preview: Preview,
@@ -79,6 +85,7 @@ enum HostResponse {
 struct SharedStop {
     emergency: Arc<EmergencyStop>,
     effects: AtomicU64,
+    surface: Arc<MockSurface>,
     #[cfg(test)]
     hooks: TestHooks,
 }
@@ -141,7 +148,7 @@ enum HostCommand {
     Submit(HostRequest),
     Start,
     ConfirmApproval(ApprovalCheck),
-    Commit(Job, Preview, bool),
+    Commit(Job),
 }
 
 fn enqueue(tx: &SyncSender<Command>, stop: &SharedStop, command: Command) -> Result<(), StopCode> {
@@ -240,8 +247,8 @@ impl HostPort {
             _ => Err(StopCode::Disconnected),
         }
     }
-    pub fn commit(&self, job: Job, observed: Preview, permitted: bool) -> Result<(), StopCode> {
-        match self.request(HostCommand::Commit(job, observed, permitted))? {
+    pub fn commit(&self, job: Job) -> Result<(), StopCode> {
+        match self.request(HostCommand::Commit(job))? {
             HostResponse::Committed => Ok(()),
             _ => Err(StopCode::Disconnected),
         }
@@ -315,9 +322,18 @@ pub fn start_owner() -> Result<OwnerHandle, StopCode> {
 
 /// Inject the same gate managed by the native menu. Both entry points share the one-shot factory.
 pub fn start_owner_with_stop(emergency: Arc<EmergencyStop>) -> Result<OwnerHandle, StopCode> {
+    start_mock_owner(emergency, Arc::default())
+}
+
+/// Synthetic host only. The desktop has no writer and cannot confirm a target.
+pub fn start_mock_owner(
+    emergency: Arc<EmergencyStop>,
+    surface: Arc<MockSurface>,
+) -> Result<OwnerHandle, StopCode> {
     static PROCESS: OwnerFactory = OwnerFactory(AtomicBool::new(false));
     PROCESS.start(Arc::new(SharedStop {
         emergency,
+        surface,
         ..Default::default()
     }))
 }
@@ -449,7 +465,8 @@ impl Drop for OwnerHandle {
 // The original job, not a caller-supplied number, is the authority.
 struct Session {
     supervisor: Supervisor,
-    active: Option<Job>,
+    active: Option<Active>,
+    requests: std::collections::BTreeSet<u64>,
     // Start order differs from submission order under priority scheduling.
     serial: u64,
 }
@@ -459,7 +476,7 @@ impl Session {
             UiRequest::Snapshot => return UiResponse::Snapshot(stop.snapshot(StopCode::Running)),
             UiRequest::ApprovalRequested(id) | UiRequest::Deny(id) | UiRequest::Cancel(id) => id,
         };
-        let Some(job) = self.active.filter(|job| job.id == job_id) else {
+        let Some(job) = self.active.map(|a| a.job).filter(|job| job.id == job_id) else {
             return UiResponse::Rejected(StopCode::Rejected);
         };
         let applied = match request {
@@ -480,84 +497,52 @@ impl Session {
         let rejected = Rejected(StopCode::Rejected);
         match command {
             HostCommand::Ready => Ready,
-            HostCommand::Submit(r)
-                if r.preview.action == Action::Navigate || r.priority == Priority::P0 =>
-            {
-                rejected
+            HostCommand::Submit(r) if !r.valid() || self.requests.contains(&r.id) => rejected,
+            HostCommand::Submit(_) if self.requests.len() >= REQUEST_LIMIT => {
+                Rejected(StopCode::Full)
             }
             HostCommand::Submit(r) => match self.supervisor.submit(r.priority, r.preview) {
-                Ok(job) => Submitted(job),
+                Ok(job) => {
+                    self.requests.insert(r.id);
+                    Submitted(job)
+                }
                 Err(hypersky_mock::Reject::Full) => Rejected(StopCode::Full),
                 Err(_) => rejected,
             },
-            HostCommand::Start => match self.supervisor.start() {
-                Some(job) if self.supervisor.audit().last() != Some(&(job.id, Event::Cleaned)) => {
+            HostCommand::Start => match self.present(stop) {
+                Some(job) => {
                     let Some(next) = self.serial.checked_add(1) else {
                         stop.request();
                         return Rejected(StopCode::Stopping);
                     };
                     self.serial = next;
-                    self.active = Some(job);
                     Started(job)
                 }
                 _ => rejected,
             },
             HostCommand::ConfirmApproval(check) => {
-                if self.active.is_some_and(|job| {
-                    job.id == check.job_id
-                        && job.preview == check.preview
-                        && job.generation() == check.generation
-                        && !stop.is_requested()
-                        && self.supervisor.approve(job)
-                }) {
+                if self.approve(check, stop) {
                     ApprovalConfirmed
                 } else {
                     rejected
                 }
             }
-            HostCommand::Commit(job, observed, permitted) => {
-                if self.active != Some(job) || !self.supervisor.dispatch_ready(job) {
-                    return rejected;
-                }
-                #[cfg(test)]
-                stop.hooks.hit(Point::BeforeAcquire);
-                let Some(permit) = stop.try_acquire(self.serial) else {
-                    return if stop.is_requested() {
-                        Rejected(StopCode::Stopped)
-                    } else {
-                        rejected
-                    };
-                };
-                #[cfg(test)]
-                stop.hooks.hit(Point::Acquired);
-                if stop.is_requested() {
-                    permit.finish();
-                    return Rejected(StopCode::Stopped);
-                }
-                #[cfg(test)]
-                stop.hooks.hit(Point::BeforeCommit);
-                if !permit.dispatch() {
-                    permit.finish();
-                    return Rejected(StopCode::Stopped);
-                }
-                // No callback, channel or wait after the final CAS. The mock checks the
-                // full job (including session), current preview, permission and approval.
-                let committed =
-                    self.supervisor
-                        .commit_after_dispatch(job, Some(observed), permitted, &permit);
-                if self.supervisor.audit().last() == Some(&(job.id, Event::Cleaned)) {
-                    self.active = None;
-                }
-                stop.effects
-                    .store(self.supervisor.inputs().len() as u64, Ordering::Release);
-                permit.finish();
-                if committed {
-                    Committed
-                } else {
-                    rejected
-                }
-            }
+            HostCommand::Commit(job) => match self.dispatch(job, stop) {
+                Ok(()) => Committed,
+                Err(code) => Rejected(code),
+            },
         }
+    }
+}
+
+impl HostRequest {
+    fn valid(&self) -> bool {
+        self.id != 0
+            && self.priority != Priority::P0
+            && !matches!(self.preview.action, Action::Navigate | Action::Send)
+            && self.preview.target != 0
+            && self.preview.scope != 0
+            && self.preview.content_revision != 0
     }
 }
 
@@ -571,6 +556,7 @@ fn owner_loop(rx: Receiver<Command>, stop: Arc<SharedStop>, ready: SyncSender<()
     let mut session = Session {
         supervisor: Supervisor::with_stop(Arc::clone(&stop.emergency)).with_journal(&journal),
         active: None,
+        requests: Default::default(),
         serial: 0,
     };
     #[cfg(test)]
@@ -579,9 +565,16 @@ fn owner_loop(rx: Receiver<Command>, stop: Arc<SharedStop>, ready: SyncSender<()
         stop.request();
     }
     while !stop.is_requested() {
-        let command = match rx.recv_timeout(IDLE_POLL) {
+        let wait = session.refresh(&stop);
+        if stop.is_requested() {
+            break;
+        }
+        let command = match rx.recv_timeout(wait) {
             Ok(command) => command,
-            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                session.idle(&stop);
+                continue;
+            }
             Err(RecvTimeoutError::Disconnected) => {
                 stop.request();
                 break;
@@ -589,6 +582,7 @@ fn owner_loop(rx: Receiver<Command>, stop: Arc<SharedStop>, ready: SyncSender<()
         };
         #[cfg(test)]
         stop.hooks.command();
+        session.refresh(&stop);
         if stop.is_requested() {
             break;
         }
@@ -610,3 +604,5 @@ fn owner_loop(rx: Receiver<Command>, stop: Arc<SharedStop>, ready: SyncSender<()
 
 #[cfg(test)]
 include!("tests.rs");
+#[cfg(test)]
+mod owner_tests;

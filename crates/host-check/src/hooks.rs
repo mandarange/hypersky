@@ -7,6 +7,7 @@ pub(super) const BOUND: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Point {
     Initialized,
+    Expired,
     Command,
     BeforeAcquire,
     Acquired,
@@ -45,6 +46,7 @@ impl Gate {
 pub(super) struct TestHooks {
     pending: Mutex<Vec<Hook>>,
     pub commands: AtomicU64,
+    pub clock: OnceLock<Mutex<std::time::Instant>>,
     pub grants: AtomicU64,
     pub fail_init: AtomicBool,
     pub fail_owner: AtomicBool,
