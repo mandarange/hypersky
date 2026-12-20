@@ -128,11 +128,38 @@ pub enum Receipt {
     RecordLost,
 }
 
+/// Only diagnostic history rolls over. Never evict idempotency records.
+pub const TRACE_LIMIT: usize = 256;
+
+struct Trace<T> {
+    recent: Vec<T>,
+    skipped: u64,
+}
+
+impl<T> Default for Trace<T> {
+    fn default() -> Self {
+        Self {
+            recent: Vec::new(),
+            skipped: 0,
+        }
+    }
+}
+
+impl<T> Trace<T> {
+    fn push(&mut self, item: T) {
+        if self.recent.len() == TRACE_LIMIT {
+            self.recent.remove(0);
+            self.skipped = self.skipped.saturating_add(1);
+        }
+        self.recent.push(item);
+    }
+}
+
 #[derive(Default)]
 pub struct Supervisor {
     receipt: Receipt,
     journal: Option<Journal>,
-    backups: Vec<u64>,
+    backups: Trace<u64>,
     policy: Policy,
     session: Session,
     sequence: u64,
@@ -143,8 +170,8 @@ pub struct Supervisor {
     stopped: bool,
     gate: alloc::sync::Arc<emergency::Stop>,
     output_sequence: u64,
-    audit: Vec<(u64, Event)>,
-    mock_inputs: Vec<u64>,
+    audit: Trace<(u64, Event)>,
+    mock_inputs: Trace<u64>,
     #[cfg(test)]
     stop_before_cancel: bool,
 }
@@ -197,7 +224,15 @@ impl Supervisor {
     }
 
     pub fn audit(&self) -> &[(u64, Event)] {
-        &self.audit
+        &self.audit.recent
+    }
+    pub fn audit_skipped(&self) -> u64 {
+        self.audit.skipped
+    }
+    pub fn input_count(&self) -> u64 {
+        self.mock_inputs
+            .skipped
+            .saturating_add(self.mock_inputs.recent.len() as u64)
     }
     pub fn with_receipt(receipt: Receipt) -> Self {
         Self {
@@ -223,18 +258,24 @@ impl Supervisor {
             || self.active != Some(job)
             || job.preview.action != Action::Send
             || !self.waiting
-            || self.backups.contains(&job.id)
+            // One active job at a time; no other job can evict its backup marker.
+            || self.backups.recent.contains(&job.id)
         {
             return false;
         }
         self.record_output(job.id, true)
     }
     pub fn backup_calls(&self) -> &[u64] {
-        &self.backups
+        &self.backups.recent
     }
 
     pub fn inputs(&self) -> &[u64] {
-        &self.mock_inputs
+        &self.mock_inputs.recent
+    }
+
+    /// Remaining ordinary queue capacity, excluding the interrupt slot.
+    pub fn normal_slots(&self) -> usize {
+        31usize.saturating_sub(self.queue.len())
     }
 
     /// Keep this job for cancellation before start.
@@ -254,8 +295,7 @@ impl Supervisor {
             return Err(Reject::Invalid);
         }
         // Reserve the last waiting slot for an interrupt. Stop never needs a slot.
-        let limit = if priority == Priority::P0 { 32 } else { 31 };
-        if self.queue.len() >= limit {
+        if self.queue.len() >= 32 || (priority != Priority::P0 && self.normal_slots() == 0) {
             return Err(Reject::Full);
         }
         let id = self.sequence.checked_add(1).ok_or(Reject::Full)?;
@@ -336,6 +376,24 @@ impl Supervisor {
                 self.remaining = Some(left - ticks);
             }
         }
+    }
+
+    /// Close a host-validated failure without reserving or dispatching an effect.
+    pub fn block(&mut self, job: Job) -> bool {
+        if self.observe_stop() || self.active != Some(job) {
+            return false;
+        }
+        self.finish(job.id, Event::Blocked);
+        true
+    }
+
+    /// Reads do not have an approval countdown, but their host lease is finite.
+    pub fn expire_read(&mut self, job: Job) -> bool {
+        if self.observe_stop() || self.active != Some(job) || job.preview.action != Action::Read {
+            return false;
+        }
+        self.finish(job.id, Event::Expired);
+        true
     }
 
     fn finish(&mut self, id: u64, event: Event) {
