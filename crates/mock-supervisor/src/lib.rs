@@ -273,6 +273,11 @@ impl Supervisor {
         &self.mock_inputs.recent
     }
 
+    /// Remaining ordinary queue capacity, excluding the interrupt slot.
+    pub fn normal_slots(&self) -> usize {
+        31usize.saturating_sub(self.queue.len())
+    }
+
     /// Keep this job for cancellation before start.
     pub fn submit(&mut self, priority: Priority, preview: Preview) -> Result<Job, Reject> {
         self.submit_intent(priority, preview, None)
@@ -290,8 +295,7 @@ impl Supervisor {
             return Err(Reject::Invalid);
         }
         // Reserve the last waiting slot for an interrupt. Stop never needs a slot.
-        let limit = if priority == Priority::P0 { 32 } else { 31 };
-        if self.queue.len() >= limit {
+        if self.queue.len() >= 32 || (priority != Priority::P0 && self.normal_slots() == 0) {
             return Err(Reject::Full);
         }
         let id = self.sequence.checked_add(1).ok_or(Reject::Full)?;

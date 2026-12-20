@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 mod evidence;
+pub mod planning;
 use evidence::Active;
 pub use evidence::{MockSurface, Observation};
 
@@ -86,6 +87,7 @@ struct SharedStop {
     emergency: Arc<EmergencyStop>,
     effects: AtomicU64,
     surface: Arc<MockSurface>,
+    planning: std::sync::Mutex<()>,
     #[cfg(test)]
     hooks: TestHooks,
 }
@@ -139,6 +141,11 @@ impl Drop for StopOnDrop {
 enum Command {
     Ui(UiRequest, SyncSender<UiResponse>),
     Host(HostCommand, SyncSender<HostResponse>),
+    Plan(
+        Vec<HostRequest>,
+        std::time::Instant,
+        SyncSender<Result<Vec<Job>, StopCode>>,
+    ),
     Shutdown,
 }
 
@@ -592,6 +599,9 @@ fn owner_loop(rx: Receiver<Command>, stop: Arc<SharedStop>, ready: SyncSender<()
             }
             Command::Ui(request, reply) => send_reply(&stop, reply, session.ui(request, &stop)),
             Command::Host(command, reply) => send_reply(&stop, reply, session.host(command, &stop)),
+            Command::Plan(requests, started, reply) => {
+                send_reply(&stop, reply, session.admit(requests, started, &stop))
+            }
         }
     }
     #[cfg(test)]

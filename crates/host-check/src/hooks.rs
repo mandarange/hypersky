@@ -8,6 +8,7 @@ pub(super) const BOUND: Duration = Duration::from_secs(5);
 pub(super) enum Point {
     Initialized,
     Expired,
+    Planned,
     Command,
     BeforeAcquire,
     Acquired,
