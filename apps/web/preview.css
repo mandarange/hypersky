@@ -8,6 +8,16 @@ nav a[aria-current="page"] { font-weight: bold; text-decoration: underline doubl
   nav a[aria-current="page"] { border-bottom: .2em double LinkText; }
 }
 #ko:not(:target), #ko:target ~ #en { display: none; }
+aside { border: 1px solid currentColor; border-radius: .75rem; padding: 1rem; margin-block: 1.25rem; font-size: 1rem; }
+aside h3 { margin: 0; }
+aside p { margin-block: .5rem; }
+#simulation { overflow-wrap: anywhere; margin-bottom: 2rem; }
+#example { font-size: 1.25rem; }
+#result { font-weight: bold; }
+#actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .5rem; padding: .55rem .8rem; cursor: pointer; max-width: 100%; }
+button:first-child { font-weight: bold; border-width: 2px; }
+button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; resize: vertical; }
 @media (prefers-color-scheme: dark) {
   body { background: #0b182b; color: #f2f7ff; }

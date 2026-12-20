@@ -25,6 +25,28 @@
       <p data-key="notice">미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.</p>
       <p data-key="blocked">이 텍스트 전용 미리보기는 자동 입력이나 화면 캡처를 지원하지 않으며 권한을 요청하지 않습니다.</p>
       <p data-key="access">자동 입력에는 손쉬운 사용 권한이, 화면 캡처에는 화면 기록 권한이 필요할 수 있습니다. 이 미리보기에는 입력 모니터링을 포함해 이 권한들이 필요하지 않습니다. 미리 허용하지 마세요.</p>
+      <aside>
+        <h3 data-key="status">미리보기 상태</h3>
+        <p data-key="permissions">시스템 권한: 확인하지 않음</p>
+        <p data-key="stop">정지 상태: 앱과 연결되지 않아 정지 완료 여부를 알 수 없습니다.</p>
+        <div hidden>
+          <span data-key="example">예시: 메모에 ‘안녕하세요’ 입력</span>
+          <span data-key="scope">모의 작업입니다. 실제 입력이나 권한 요청은 없습니다.</span>
+          <span data-key="idle">예시를 시작하면 승인을 요청합니다.</span>
+          <span data-key="start">예시 시작</span>
+          <span data-key="waiting">승인 대기 중</span>
+          <span data-key="approve">한 번 승인</span>
+          <span data-key="approved">예시를 승인했습니다. 실제 입력은 없습니다.</span>
+          <span data-key="reject">요청 거부</span>
+          <span data-key="rejected">이 요청을 거부했습니다.</span>
+          <span data-key="cancel">요청 취소</span>
+          <span data-key="cancelled">요청을 취소했습니다. 초안은 그대로입니다.</span>
+          <span data-key="halt">예시 정지</span>
+          <span data-key="stopped">예시를 정지했습니다. 다시 시작하려면 새 승인이 필요합니다.</span>
+          <span data-key="deny">권한 거부 예시</span>
+          <span data-key="denied">권한이 거부된 상황입니다. 예시를 진행할 수 없습니다.</span>
+        </div>
+      </aside>
       <span hidden data-key="language">언어</span>
       <span hidden data-key="draft">초안</span>
       <span hidden data-key="summary">{date} · 글자 수: {count}</span>
@@ -34,10 +56,38 @@
       <p data-key="notice">This preview does not read your screen or control your computer.</p>
       <p data-key="blocked">This text-only preview does not support automated input or screen capture and does not request permissions.</p>
       <p data-key="access">Automated input may require Accessibility, and screen capture may require Screen Recording. This preview needs neither permission nor Input Monitoring. Do not grant access in advance.</p>
+      <aside>
+        <h3 data-key="status">Preview status</h3>
+        <p data-key="permissions">System permissions: not checked</p>
+        <p data-key="stop">Stop status: this page is not connected to the app and cannot confirm a stop.</p>
+        <div hidden>
+          <span data-key="example">Example: Type “Hello” in a note</span>
+          <span data-key="scope">Simulation only. No input is sent and no permissions are requested.</span>
+          <span data-key="idle">Start the example to review a request.</span>
+          <span data-key="start">Start example</span>
+          <span data-key="waiting">Awaiting approval</span>
+          <span data-key="approve">Approve once</span>
+          <span data-key="approved">Example approved. No input was sent.</span>
+          <span data-key="reject">Reject request</span>
+          <span data-key="rejected">Request rejected.</span>
+          <span data-key="cancel">Cancel request</span>
+          <span data-key="cancelled">Request canceled. Your draft is unchanged.</span>
+          <span data-key="halt">Stop example</span>
+          <span data-key="stopped">Example stopped. Restarting requires new approval.</span>
+          <span data-key="deny">Simulate permission denial</span>
+          <span data-key="denied">Permission denied in this example. The example cannot continue.</span>
+        </div>
+      </aside>
       <span hidden data-key="language">Language</span>
       <span hidden data-key="draft">Draft</span>
       <span hidden data-key="summary">{date} · Characters: {count}</span>
     </section>
+    <div id="simulation" hidden>
+      <h2 id="example"></h2>
+      <p id="scope"></p>
+      <p id="result" role="status"></p>
+      <div id="actions"></div>
+    </div>
     <div id="editor" hidden>
       <label for="draft"></label>
       <textarea id="draft" rows="3" autocomplete="off" spellcheck="false"></textarea>

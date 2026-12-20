@@ -6,7 +6,72 @@ import { runInNewContext } from 'node:vm';
 const web = new URL('../../apps/web/', import.meta.url);
 const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
-const keys = ['title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access'];
+const keys = [
+  'title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access',
+  'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
+  'approved', 'reject', 'rejected', 'cancel', 'cancelled', 'halt', 'stopped', 'deny', 'denied',
+];
+
+for (const lang of ['ko', 'en']) {
+  test(`${lang}: separate unobserved status from simulated decisions`, () => {
+    const messages = catalog(html, lang);
+    const panel = html.split(`<section id="${lang}"`)[1].split('</section>')[0].match(/<aside>(.*?)<\/aside>/s)[1];
+    const [status] = panel.split('<div hidden>');
+    const ko = lang === 'ko';
+    for (const key of ['permissions', 'stop']) {
+      assert.ok(status.includes(`<p data-key="${key}">${messages.get(key)}</p>`));
+    }
+    assert.match(messages.get('permissions'), ko ? /확인하지 않음/ : /not checked/);
+    assert.match(messages.get('stop'), ko ? /알 수 없습니다/ : /cannot confirm/);
+    assert.match(messages.get('scope'), ko ? /모의 작업/ : /Simulation only/);
+    assert.match(html, /<div id="simulation" hidden>/);
+    assert.match(html, /id="result" role="status"/);
+    assert.doesNotMatch(script, /fetch\(|WebSocket|localStorage|sessionStorage|navigator\.|__TAURI/);
+  });
+
+  test(`${lang}: decisions, stop priority, stale events and fresh requests`, () => {
+    for (const [path, terminal] of [
+      [['reject'], 'rejected'], [['cancel'], 'cancelled'], [['halt'], 'stopped'],
+      [['deny'], 'denied'], [['approve', 'halt'], 'stopped'], [['approve', 'deny'], 'denied'],
+    ]) {
+      const { nodes, document, location, events, draft } = page('#' + lang);
+      draft.value = 'private draft';
+      const buttons = () => nodes['#actions'].children;
+      const get = key => buttons().find(b => b.textContent === catalog(html, lang).get(key));
+      const check = key => {
+        for (const next of [lang === 'ko' ? 'en' : 'ko', lang]) {
+          location.hash = '#' + next;
+          events.hashchange();
+          const copy = catalog(html, next);
+          assert.equal(nodes['#result'].textContent, copy.get(key));
+          assert.equal(nodes['#scope'].textContent, copy.get('scope'));
+          assert.equal(draft.value, 'private draft');
+          assert.ok(buttons().every(b => b.type === 'button'));
+        }
+      };
+      check('idle');
+      get('start').onclick();
+      assert.equal(document.activeElement, get('halt'));
+      check('waiting');
+      const late = get('approve').onclick;
+      for (const action of path) {
+        get(action).onclick();
+        if (action === 'approve') {
+          late();
+          assert.equal(get('approve'), undefined);
+          check('approved');
+        }
+      }
+      late();
+      assert.equal(buttons().length, 1);
+      check(terminal);
+      get('start').onclick();
+      late();
+      check('waiting');
+      assert.equal(page('#' + lang).nodes['#result'].textContent, catalog(html, lang).get('idle'));
+    }
+  });
+}
 
 test('permission guidance is visible and does not imply live input', () => {
   for (const [lang, state, ax, screen, monitoring, warning] of [
@@ -89,7 +154,18 @@ function page(hash, intl = Intl) {
         return { textContent: messages.get(selector.match(/^\[data-key="(\w+)"\]$/)[1]) };
       } };
     }
-    const document = { documentElement: {}, querySelector: selector => nodes[selector] };
+    for (const id of ['simulation', 'scope', 'example', 'result', 'actions']) {
+      assert.ok(html.includes(`id="${id}"`));
+      nodes['#' + id] = {};
+    }
+    nodes['#actions'].replaceChildren = function (...children) { this.children = children; };
+    const document = {
+      documentElement: {}, querySelector: selector => nodes[selector],
+      createElement(tag) {
+        assert.equal(tag, 'button');
+        return { focus() { document.activeElement = this; } };
+      },
+    };
     const location = { hash }, events = {};
     const window = { addEventListener(name, fn) { events[name] = fn; } };
     const Date = { now: () => 1735689600000 };
