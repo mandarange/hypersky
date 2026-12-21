@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="16x16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="32x32.png">
   <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
   <main>
@@ -63,6 +64,13 @@
           <span data-key="denied">권한이 거부된 상황입니다. 예시를 진행할 수 없습니다.</span>
         </div>
       </aside>
+      <span hidden data-key="workspace">작업 공간</span>
+      <span hidden data-key="prompt">어떤 작업을 할까요?</span>
+      <span hidden data-key="hint">작업을 설명해 주세요…</span>
+      <span hidden data-key="local">초안은 이 화면에만 남습니다. 모의 작업에는 사용하지 않습니다.</span>
+      <span hidden data-key="settings">모델 및 권한 설정</span>
+      <span hidden data-key="model">모델</span>
+      <span hidden data-key="modelInfo">모델 연결을 확인할 수 없습니다. 이 화면에서는 모델을 설정하거나 초안을 전송할 수 없습니다.</span>
       <span hidden data-key="language">언어</span>
       <span hidden data-key="draft">초안</span>
       <span hidden data-key="summary">{date} · 글자 수: {count}</span>
@@ -110,10 +118,27 @@
           <span data-key="denied">Permission denied in this example. The example cannot continue.</span>
         </div>
       </aside>
+      <span hidden data-key="workspace">Workspace</span>
+      <span hidden data-key="prompt">What would you like to do?</span>
+      <span hidden data-key="hint">Describe a task…</span>
+      <span hidden data-key="local">This draft stays on this page. The simulation won’t use it.</span>
+      <span hidden data-key="settings">Model and permission settings</span>
+      <span hidden data-key="model">Model</span>
+      <span hidden data-key="modelInfo">Model connection unknown. This page cannot configure a model or send your draft.</span>
       <span hidden data-key="language">Language</span>
       <span hidden data-key="draft">Draft</span>
       <span hidden data-key="summary">{date} · Characters: {count}</span>
     </section>
+    <div id="composer" hidden>
+      <p id="workspace"></p>
+      <h2 id="prompt"></h2>
+      <div id="editor" hidden>
+        <label for="draft"></label>
+        <textarea id="draft" rows="3" autocomplete="off" spellcheck="false" aria-describedby="local"></textarea>
+        <p id="local"></p>
+        <small id="summary"></small>
+      </div>
+    </div>
     <aside id="safety" hidden>
       <h3 id="mac"></h3>
       <p id="permissionStatus" role="status"></p>
@@ -123,6 +148,12 @@
         <button type="button" id="recheck"></button>
       </div>
       <p id="renew"></p>
+      <details>
+        <summary id="settings"></summary>
+        <p id="model"></p>
+        <p id="modelInfo"></p>
+        <p id="permissionInfo"></p>
+      </details>
     </aside>
     <div id="simulation" hidden>
       <h2 id="example"></h2>
@@ -130,11 +161,7 @@
       <p id="result" role="status"></p>
       <div id="actions" role="group" aria-labelledby="scope"></div>
     </div>
-    <div id="editor" hidden>
-      <label for="draft"></label>
-      <textarea id="draft" rows="3" autocomplete="off" spellcheck="false"></textarea>
-      <small id="summary"></small>
-    </div>
+
   </main>
 </body>
 </html>

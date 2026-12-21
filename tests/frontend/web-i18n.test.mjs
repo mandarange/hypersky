@@ -8,6 +8,7 @@ const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = [
   'title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access',
+  'workspace', 'prompt', 'hint', 'local', 'settings', 'model', 'modelInfo',
   'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
   'mac', 'recheck', 'stopAll', 'ax', 'screen', 'granted', 'refused', 'revoked', 'unknown',
   'checking', 'unavailable', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
@@ -128,6 +129,25 @@ for (const lang of ['en', 'ko']) {
   });
 }
 
+test('workspace preserves a local draft and never implies a configured model', () => {
+  const { nodes, draft, location, events } = page('');
+  draft.value = 'local only';
+  for (const lang of ['ko', 'en']) {
+    location.hash = '#' + lang;
+    events.hashchange();
+    const copy = catalog(html, lang);
+    assert.equal(nodes['#composer'].hidden, false);
+    assert.equal(nodes['#model'].textContent, `${copy.get('model')}: ${copy.get('unknown')}`);
+    assert.equal(nodes['#permissionInfo'].textContent, copy.get('access'));
+    assert.equal(draft.placeholder, copy.get('hint'));
+    assert.equal(draft.value, 'local only');
+    assert.ok(!nodes['#modelInfo'].textContent.includes(draft.value));
+  }
+  assert.match(html, /<summary id="settings">/);
+  assert.match(html, /aria-describedby="local"/);
+  assert.match(html, /href="workspace.css"/);
+});
+
 test('static links and one shared editor', () => {
   // Only the brand and language switcher have text outside the two catalogs.
   const body = html.match(/<body[^>]*>(.*?)<\/body>/s)[1];
@@ -157,7 +177,8 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
         return { textContent: messages.get(selector.match(/^\[data-key="(\w+)"\]$/)[1]) };
       } };
     }
-    for (const id of ['simulation', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
+    for (const id of ['composer', 'workspace', 'prompt', 'local', 'settings', 'model', 'modelInfo', 'permissionInfo',
+      'simulation', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
       'permissionStatus', 'stopStatus', 'recheck', 'stopAll', 'renew']) {
       assert.ok(html.includes(`id="${id}"`));
       nodes['#' + id] = {};

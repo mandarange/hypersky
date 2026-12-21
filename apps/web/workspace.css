@@ -1,0 +1,54 @@
+:root {
+  --paper: #fff; --canvas: #f4f7fc; --ink: #10294f; --muted: #50637d;
+  --line: #dce4f0; --blue: #1654c4; --demo: #eaf1ff; --alert: #fff3f1; --red: #941f26;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #142743; --canvas: #0b182b; --ink: #f2f7ff; --muted: #bdcde3;
+    --line: #405572; --blue: #a6ceff; --demo: #1b3459; --alert: #44232e; --red: #ffb9b4;
+  }
+}
+body { background: var(--canvas); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+main {
+  max-width: 73rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3.5rem) 3rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 34%);
+  grid-template-areas: 'brand language' 'draft safety' 'demo safety' 'notice notice';
+  gap: 2rem 2.5rem; overflow-wrap: anywhere;
+}
+h1 { grid-area: brand; font-size: 1.5rem; margin: 0; min-height: 5rem; color: var(--ink); }
+h1 img { width: 3rem; height: 3rem; }
+nav { grid-area: language; align-self: center; justify-self: end; }
+nav a { display: inline-block; border-radius: .7rem; padding: .65rem 1rem; color: var(--muted); }
+nav a[aria-current] { background: var(--paper); color: var(--blue); }
+section { grid-area: notice; border-top: 1px solid var(--line); color: var(--muted); font-size: .9375rem; }
+#composer { grid-area: draft; }
+#workspace, #scope, #editor label { font-weight: 700; color: var(--blue); font-size: .9rem; }
+#workspace { margin: 0; }
+#workspace::before { content: ''; display: inline-block; width: 2rem; border-top: .25rem solid; margin: 0 .75rem .2rem 0; }
+#prompt { margin: .7rem 0 1.5rem; font-size: clamp(1.7rem, 3vw, 2.375rem); letter-spacing: -.035em; line-height: 1.2; }
+#editor, #simulation, #safety { border-radius: 1.25rem; padding: clamp(1rem, 2.2vw, 1.75rem); margin: 0; }
+#editor, #safety { background: var(--paper); border: 1px solid var(--line); }
+#editor:focus-within { outline: 2px solid var(--blue); }
+textarea { border: 0; background: var(--paper); color: inherit; font-size: 1.3rem; margin: .6rem 0; }
+textarea::placeholder { color: var(--muted); }
+#local, #summary, #renew, #modelInfo, #permissionInfo { color: var(--muted); font-size: .9375rem; }
+#local, details { border-top: 1px solid var(--line); padding-top: 1rem; margin: 1rem 0 0; }
+#simulation { grid-area: demo; background: var(--demo); }
+#example { margin: 0; font-size: 1.35rem; }
+#result { font-size: 1.2rem; }
+#actions button, #recheck { color: var(--blue); background: var(--paper); }
+#safety { grid-area: safety; align-self: start; }
+#mac { font-size: 1.3rem; line-height: 1.3; }
+#permissionStatus { padding: 1rem 0; border-block: 1px solid var(--line); margin: 1.5rem 0; }
+#stopStatus { padding: 1.25rem; border-radius: 1rem; color: var(--red); background: var(--alert); }
+#controls { margin: 1rem 0; }
+#controls button { width: 100%; }
+button, summary { min-height: 2.75rem; }
+summary { cursor: pointer; font-weight: 600; color: var(--blue); }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+@media (max-width: 54rem) {
+  main { grid-template-columns: minmax(0, 1fr); gap: 1rem; grid-template-areas: 'brand' 'language' 'draft' 'safety' 'demo' 'notice'; }
+  nav { justify-self: start; }
+  h1 { min-height: 3.5rem; }
+}

@@ -109,6 +109,13 @@ function switchLanguage(navigating = false) {
   const section = document.querySelector('#' + lang);
   const message = key => section.querySelector(`[data-key="${key}"]`).textContent;
   translate = message;
+  for (const key of ['workspace', 'prompt', 'local', 'settings', 'modelInfo']) {
+    document.querySelector('#' + key).textContent = message(key);
+  }
+  draft.placeholder = message('hint');
+  document.querySelector('#model').textContent = `${message('model')}: ${message('unknown')}`;
+  document.querySelector('#permissionInfo').textContent = message('access');
+  document.querySelector('#composer').hidden = false;
   section.querySelector('aside').hidden = true; // Static fallback only.
   for (const key of ['mac', 'stopAll', 'recheck', 'renew']) {
     document.querySelector('#' + key).textContent = message(key);
