@@ -28,7 +28,9 @@
       <aside>
         <h3 data-key="status">미리보기 상태</h3>
         <p data-key="permissions">시스템 권한: 확인하지 않음</p>
-        <p data-key="stop">정지 상태: 앱과 연결되지 않아 정지 완료 여부를 알 수 없습니다.</p>
+        <p data-key="stop">앱 미연결: 정지 요청을 보낼 수 없고 정지 여부를 알 수 없습니다. Mac 앱 메뉴에서 안전 → 모두 정지를 선택하세요.</p>
+        <span hidden data-key="notSent">정지 요청을 보내지 못했습니다. Mac 앱 메뉴에서 안전 → 모두 정지를 선택하세요.</span>
+        <span hidden data-key="expired">이전 정지 응답은 현재 상태를 나타내지 않습니다. 필요하면 Mac 앱에서 안전 → 모두 정지를 선택하세요.</span>
         <div hidden>
           <span data-key="mac">Mac 권한과 정지 (실제 앱 연결 필요)</span>
           <span data-key="recheck">권한 다시 확인</span>
@@ -43,7 +45,7 @@
           <span data-key="unavailable">앱에서 권한을 확인할 수 없습니다. 텍스트만 사용할 수 있습니다.</span>
           <span data-key="stopIdle">정지 요청 전입니다.</span>
           <span data-key="stopping">앱의 정지 확인을 기다리고 있습니다.</span>
-          <span data-key="unconfirmed">전체 정지를 확인하지 못했습니다. 앱에서 직접 확인하세요.</span>
+          <span data-key="unconfirmed">정지 여부를 확인할 수 없습니다. Mac 앱 메뉴에서 안전 → 모두 정지를 선택하세요.</span>
           <span data-key="confirmed">앱에서 전체 정지를 확인했습니다.</span>
           <span data-key="renew">권한을 다시 확인해도 작업은 재개되지 않습니다. 새 작업은 앱에서 다시 승인해야 합니다.</span>
           <span data-key="example">예시: 메모에 ‘안녕하세요’ 입력</span>
@@ -75,7 +77,9 @@
       <aside>
         <h3 data-key="status">Preview status</h3>
         <p data-key="permissions">System permissions: not checked</p>
-        <p data-key="stop">Stop status: this page is not connected to the app and cannot confirm a stop.</p>
+        <p data-key="stop">Disconnected: this page cannot send a stop request and cannot confirm a stop. In the Mac app menu, choose Safety → Stop All.</p>
+        <span hidden data-key="notSent">Stop request not sent. In the Mac app menu, choose Safety → Stop All.</span>
+        <span hidden data-key="expired">The previous stop response is no longer current. If needed, choose Safety → Stop All in the Mac app.</span>
         <div hidden>
           <span data-key="mac">Mac permissions and stop controls (requires an app connection)</span>
           <span data-key="recheck">Recheck permissions</span>
@@ -90,7 +94,7 @@
           <span data-key="unavailable">Cannot check permissions with the app. Text only.</span>
           <span data-key="stopIdle">No stop requested here yet.</span>
           <span data-key="stopping">Waiting for the app to confirm the stop.</span>
-          <span data-key="unconfirmed">Stop not confirmed. Check directly in the app.</span>
+          <span data-key="unconfirmed">Stop not confirmed. In the Mac app menu, choose Safety → Stop All.</span>
           <span data-key="confirmed">The app confirmed the stop for all tasks.</span>
           <span data-key="renew">Rechecking does not resume work. New tasks require fresh approval in the app.</span>
           <span data-key="example">Example: Type “Hello” in a note</span>
@@ -119,7 +123,7 @@
       <p id="permissionStatus" role="status"></p>
       <p id="stopStatus" role="alert"></p>
       <div id="controls" role="group" aria-labelledby="mac">
-        <button type="button" id="stopAll"></button>
+        <button type="button" id="stopAll" aria-describedby="stopStatus"></button>
         <button type="button" id="recheck"></button>
       </div>
       <p id="renew"></p>
