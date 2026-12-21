@@ -185,6 +185,10 @@ for (const lang of ['en', 'ko']) {
     const { window, nodes, draft, location, events } = page('#' + lang);
     draft.value = 'local 초안';
     assert.equal(nodes['#fallback' + lang].hidden, true);
+    assert.match(nodes['#mac'].textContent, lang === 'ko' ? /실제 앱 연결 필요/ : /requires an app connection/);
+    assert.match(nodes['#stopAll'].textContent, lang === 'ko' ? /앱에 전체 정지 요청/ : /app to stop all tasks/);
+    assert.match(html, /id="controls" role="group" aria-labelledby="mac"/);
+    assert.match(html, /id="actions" role="group" aria-labelledby="scope"/);
     assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
     for (const key of ['start', 'halt', 'approve', 'reject', 'cancel', 'deny']) {
       assert.match(copy.get(key), lang === 'ko' ? /^모의: / : /^Simulation: /);
