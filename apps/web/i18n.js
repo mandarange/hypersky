@@ -47,7 +47,10 @@ function renderSafety() {
   document.querySelector('#permissionStatus').textContent = typeof permissions === 'string'
     ? translate(permissions)
     : `${translate('ax')}: ${label(permissions.accessibility)} · ${translate('screen')}: ${label(permissions.screenRecording)}`;
-  document.querySelector('#stopStatus').textContent = translate(stopStatus);
+  let hasStop = false;
+  try { hasStop = typeof window.hyperSkySafety?.stopAll === 'function'; }
+  catch { /* An inaccessible bridge cannot confirm a stop. */ }
+  document.querySelector('#stopStatus').textContent = translate(hasStop ? stopStatus : 'stop');
   recheck.disabled = permissions === 'checking';
   stop.disabled = stopStatus === 'stopping';
 }

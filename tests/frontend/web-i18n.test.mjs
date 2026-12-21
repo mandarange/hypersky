@@ -185,6 +185,10 @@ for (const lang of ['en', 'ko']) {
     const { window, nodes, draft, location, events } = page('#' + lang);
     draft.value = 'local 초안';
     assert.equal(nodes['#fallback' + lang].hidden, true);
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    for (const key of ['start', 'halt', 'approve', 'reject', 'cancel', 'deny']) {
+      assert.match(copy.get(key), lang === 'ko' ? /^모의: / : /^Simulation: /);
+    }
     assert.equal(nodes['#permissionStatus'].textContent, copy.get('permissions'));
     const calls = [];
     let accessibility = 'denied';
@@ -192,6 +196,7 @@ for (const lang of ['en', 'ko']) {
       async permissions(...args) { calls.push(['check', ...args]); return { accessibility, screenRecording: 'unknown' }; },
       async stopAll(...args) { calls.push(['stop', ...args]); return { stopped: true }; },
     };
+    events.hashchange();
     nodes['#actions'].children[0].onclick();
     nodes['#actions'].children[0].onclick();
     assert.equal(nodes['#stopStatus'].textContent, copy.get('stopIdle'));
@@ -222,7 +227,7 @@ for (const lang of ['en', 'ko']) {
       await nodes['#recheck'].onclick();
       await nodes['#stopAll'].onclick();
       assert.equal(nodes['#permissionStatus'].textContent, copy.get('unavailable'));
-      assert.equal(nodes['#stopStatus'].textContent, copy.get('unconfirmed'));
+      assert.equal(nodes['#stopStatus'].textContent, copy.get(fn ? 'unconfirmed' : 'stop'));
     }
   });
 
