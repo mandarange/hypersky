@@ -265,6 +265,7 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }, search =
       const messages = catalog(html, lang);
       nodes[`nav a[href="#${lang}"]`] = {
         setAttribute: nav.setAttribute, removeAttribute(name) { delete this[name]; },
+        focus() { document.activeElement = this; },
       };
       nodes['#' + lang] = { focus() { document.activeElement = this; }, querySelector(selector) {
         if (selector === 'aside') return nodes['#fallback' + lang] ??= {};
@@ -286,7 +287,11 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }, search =
       },
     };
     const location = { hash, search }, events = {};
-    const window = { addEventListener(name, fn) { events[name] = fn; } };
+    const window = {
+      addEventListener(name, fn) { events[name] = fn; },
+      scrollY: 900, scrollTo(x, y) { this.scrollY = y; },
+      setTimeout(fn, ms) { assert.equal(ms, 0); events.afterNavigation = fn; },
+    };
     const Date = { now: () => 1735689600000 };
     document.body = {};
     document.activeElement = document.body;
@@ -296,6 +301,82 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }, search =
 
 for (const lang of ['en', 'ko']) {
   const copy = catalog(html, lang);
+  test(`${lang}: direct entry, language links and history restore the safety viewport`, () => {
+    const css = readFileSync(new URL('workspace.css', web), 'utf8');
+    assert.match(css, /section\s*\{\s*display: contents;/);
+    assert.doesNotMatch(html, /<section [^>]*tabindex/);
+    const start = '#' + lang, other = lang === 'ko' ? '#en' : '#ko';
+    for (const search of ['', '?demo']) {
+      const { window, nodes, draft, location, events } = page(start, Intl, undefined, search);
+      draft.value = '초안 A';
+      for (const [hash, event] of [[start, 'pageshow'], [other, 'hashchange'],
+        [start, 'popstate'], [other, 'popstate'], [start, 'hashchange']]) {
+        location.hash = hash;
+        events.afterNavigation = undefined;
+        events[event]();
+        if (event === 'popstate') events.hashchange();
+        window.scrollY = 900; // Simulate fragment/history scrolling after the event.
+        events.afterNavigation();
+        assert.equal(window.scrollY, 0);
+        assert.equal(nodes['#safety'].hidden, false);
+        assert.equal(nodes['#stopStatus'].textContent, catalog(html, hash.slice(1)).get('stop'));
+        assert.equal(draft.value, '초안 A');
+      }
+    }
+  });
+
+  for (const transition of ['restore', 'reconnect', 'demo reconnect']) {
+    test(`${lang}: ${transition} retains uncertain stops, expires confirmations and ignores stale replies`, async () => {
+      for (const result of ['late', 'timeout', 'reject', 'false', 'confirmed', 'unconfirmed']) {
+        const timers = new Set();
+        const { window, nodes, events } = page('#' + lang, Intl, {
+          setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+          clearTimeout(t) { timers.delete(t); },
+        }, transition === 'demo reconnect' ? '?demo' : '');
+        let resolve, reject, calls = 0;
+        const host = { stopAll() { calls++; return new Promise((ok, no) => { resolve = ok; reject = no; }); } };
+        window.hyperSkySafety = host;
+        events.focus();
+        const pending = nodes['#stopAll'].onclick();
+        if (result === 'confirmed' || result === 'unconfirmed') {
+          resolve({ stopped: result === 'confirmed' });
+          await pending;
+          assert.equal(nodes['#stopStatus'].textContent, copy.get(result));
+        }
+        if (transition === 'restore') { events.pagehide(); events.pageshow(); }
+        else {
+          window.hyperSkySafety = undefined; events.focus();
+          window.hyperSkySafety = host; events.focus();
+        }
+        const expected = copy.get(result === 'confirmed' ? 'expired' : 'unconfirmed');
+        assert.equal(nodes['#stopStatus'].textContent, expected, result);
+        assert.match(expected, /Safety → Stop All|안전 → 모두 정지/);
+        assert.equal(nodes['#stopAll'].disabled, false);
+        if (result === 'timeout') [...timers].find(t => t.ms === 2000).fn();
+        if (result === 'reject') reject(new Error());
+        if (result === 'late' || result === 'false') resolve({ stopped: result === 'late' });
+        await pending;
+        assert.equal(nodes['#stopStatus'].textContent, expected);
+        assert.equal(timers.size, 0);
+        assert.equal(calls, 1);
+      }
+    });
+  }
+
+  test(`${lang}: demo decisions cannot survive a restore or a newly attached app`, () => {
+    const { nodes, events, window } = page('#' + lang, Intl, undefined, '?demo');
+    const buttons = () => nodes['#actions'].children;
+    buttons()[0].onclick();
+    const approve = buttons().find(b => b.textContent === copy.get('approve'));
+    events.pagehide(); events.pageshow(); approve.onclick();
+    assert.equal(nodes['#result'].textContent, copy.get('idle'));
+    buttons()[0].onclick();
+    window.hyperSkySafety = {};
+    buttons().find(b => b.textContent === copy.get('approve')).onclick();
+    assert.equal(nodes['#simulation'].hidden, true);
+    assert.equal(buttons().length, 0);
+  });
+
   test(`${lang}: offline stop explains non-delivery and native fallback`, async () => {
     const { nodes } = page('#' + lang);
     const before = nodes['#stopStatus'].textContent;
@@ -448,7 +529,7 @@ for (const hash of ['', '#ko']) {
         events.hashchange();
         assert.equal(link(lang)['aria-current'], 'page');
         assert.equal(link(other)['aria-current'], undefined);
-        assert.equal(document.activeElement, active === draft || active === link(other) ? active : nodes['#' + lang]);
+        assert.equal(document.activeElement, active === draft || active === link(other) ? active : link(lang));
         assert.deepEqual([draft.selectionStart, draft.selectionEnd, draft.value], [2, 6, '  계획 A\n👨‍👩‍👧']);
       }
     }

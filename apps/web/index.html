@@ -21,7 +21,8 @@
       HyperSky
     </h1>
     <nav aria-label="Language / 언어"><a href="#en" lang="en">English</a> · <a href="#ko" lang="ko">한국어</a></nav>
-    <section id="ko" lang="ko" tabindex="-1">
+    <section id="ko" lang="ko">
+      <div class="notice">
       <h2 data-key="title">텍스트 전용</h2>
       <p data-key="notice">미리보기입니다. 화면을 읽거나 컴퓨터를 조작하지 않습니다.</p>
       <p data-key="blocked">이 텍스트 전용 미리보기는 자동 입력이나 화면 캡처를 지원하지 않으며 권한을 요청하지 않습니다.</p>
@@ -77,8 +78,10 @@
       <span hidden data-key="language">언어</span>
       <span hidden data-key="draft">초안</span>
       <span hidden data-key="summary">{date} · 글자 수: {count}</span>
+      </div>
     </section>
-    <section id="en" lang="en" tabindex="-1">
+    <section id="en" lang="en">
+      <div class="notice">
       <h2 data-key="title">Text only</h2>
       <p data-key="notice">This preview does not read your screen or control your computer.</p>
       <p data-key="blocked">This text-only preview does not support automated input or screen capture and does not request permissions.</p>
@@ -134,13 +137,14 @@
       <span hidden data-key="language">Language</span>
       <span hidden data-key="draft">Draft</span>
       <span hidden data-key="summary">{date} · Characters: {count}</span>
+      </div>
     </section>
     <aside id="safety" hidden>
       <h3 id="mac"></h3>
       <p id="stopStatus" role="alert"></p>
-      <p id="permissionStatus" role="status"></p>
       <div id="controls" role="group" aria-labelledby="mac">
         <button type="button" id="stopAll" aria-describedby="stopStatus"></button>
+        <p id="permissionStatus" role="status"></p>
         <button type="button" id="recheck"></button>
       </div>
       <p id="renew"></p>

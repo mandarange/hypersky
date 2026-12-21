@@ -25,14 +25,8 @@ function wantsDemo() {
 function syncMode() {
   const next = wantsDemo();
   if (next !== demo) {
-    generation++;
-    request = {};
-    state = 'idle';
+    invalidateSession();
     demo = next;
-    clearTimeout(stopTimer);
-    clearTimeout(permissionTimer);
-    stopStatus = 'stopIdle';
-    permissions = 'permissions';
   }
   document.querySelector('#composer').hidden = demo;
   document.querySelector('#simulation').hidden = !demo;
@@ -79,6 +73,19 @@ let stopStatus = 'stopIdle';
 let stopTimer, permissionTimer;
 let stopHost, permissionHost;
 
+function invalidateSession() {
+  generation++;
+  request = {};
+  state = 'idle';
+  clearTimeout(stopTimer);
+  clearTimeout(permissionTimer);
+  permissions = 'permissions';
+  // Losing a reply does not undo the request. Never reuse a prior acknowledgement.
+  if (stopStatus === 'stopping') stopStatus = 'unconfirmed';
+  else if (stopStatus === 'confirmed') stopStatus = 'expired';
+  else if (stopStatus === 'notSent') stopStatus = 'stopIdle';
+}
+
 function bridge(method) {
   try {
     const host = window.hyperSkySafety;
@@ -90,8 +97,12 @@ function bridge(method) {
 function renderSafety() {
   if (demo !== wantsDemo()) syncMode();
   const host = bridge('stopAll');
+  if (stopStatus === 'stopping' && !host) invalidateSession();
   if (host && stopStatus === 'notSent') stopStatus = 'stopIdle';
-  if (stopStatus === 'confirmed' && host !== stopHost) stopStatus = 'expired';
+  if (stopStatus === 'confirmed' && host !== stopHost) {
+    clearTimeout(stopTimer);
+    stopStatus = 'expired';
+  }
   if (typeof permissions === 'object' && bridge('permissions') !== permissionHost) permissions = 'unavailable';
   const label = value => translate(value === 'denied' ? 'refused' : value);
   document.querySelector('#permissionStatus').textContent = typeof permissions === 'string'
@@ -229,23 +240,28 @@ function switchLanguage(navigating = false) {
   // History traversal may leave focus on the body or the now-hidden section.
   const active = document.activeElement;
   if (navigating && (active === document.body || active === document.querySelector('#' + other))) {
-    section.focus();
+    document.querySelector(`nav a[href="#${lang}"]`).focus({ preventScroll: true });
   }
+  restoreViewport();
+}
+
+// History restoration can scroll after popstate. Reposition after that step.
+function restoreViewport() {
+  window.setTimeout?.(() => window.scrollTo(0, 0), 0);
+}
+
+function restorePage() {
+  renderSafety();
+  restoreViewport();
 }
 
 window.addEventListener('hashchange', () => switchLanguage(true));
-window.addEventListener('popstate', renderSafety);
+window.addEventListener('popstate', restorePage);
 window.addEventListener('focus', renderSafety);
 window.addEventListener('pagehide', () => {
-  generation++;
-  request = {};
-  state = 'idle';
-  clearTimeout(stopTimer);
-  clearTimeout(permissionTimer);
-  stopStatus = 'stopIdle';
-  permissions = 'permissions';
+  invalidateSession();
   syncMode();
   renderSafety();
 });
-window.addEventListener('pageshow', renderSafety);
+window.addEventListener('pageshow', restorePage);
 switchLanguage();
