@@ -14,9 +14,13 @@ aside p { margin-block: .5rem; }
 #simulation { overflow-wrap: anywhere; margin-bottom: 2rem; }
 #example { font-size: 1.25rem; }
 #result { font-weight: bold; }
-#actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+#safety { overflow-wrap: anywhere; }
+#stopStatus { font-weight: bold; }
+#controls, #actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .5rem; padding: .55rem .8rem; cursor: pointer; max-width: 100%; }
-button:first-child { font-weight: bold; border-width: 2px; }
+#stopAll { font-weight: bold; border-width: 2px; background: #941f26; color: white; }
+#stopAll:focus-visible { outline-color: CanvasText; }
+#actions button { border-style: dashed; }
 button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; resize: vertical; }
 @media (prefers-color-scheme: dark) {

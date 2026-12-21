@@ -9,6 +9,8 @@ const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = [
   'title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access',
   'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
+  'mac', 'recheck', 'stopAll', 'ax', 'screen', 'granted', 'refused', 'revoked', 'unknown',
+  'checking', 'unavailable', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
   'approved', 'reject', 'rejected', 'cancel', 'cancelled', 'halt', 'stopped', 'deny', 'denied',
 ];
 
@@ -141,7 +143,7 @@ test('static links and one shared editor', () => {
   for (const lang of ['en', 'ko']) assert.ok(html.includes(`href="#${lang}" lang="${lang}"`));
 });
 
-function page(hash, intl = Intl) {
+function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
     const draft = { value: '' }, label = {}, summary = {}, editor = { hidden: true };
     const nav = { setAttribute(name, value) { this[name] = value; } };
     const nodes = { '#draft': draft, '#summary': summary, '#editor': editor, 'label[for="draft"]': label, nav };
@@ -151,10 +153,12 @@ function page(hash, intl = Intl) {
         setAttribute: nav.setAttribute, removeAttribute(name) { delete this[name]; },
       };
       nodes['#' + lang] = { focus() { document.activeElement = this; }, querySelector(selector) {
+        if (selector === 'aside') return nodes['#fallback' + lang] ??= {};
         return { textContent: messages.get(selector.match(/^\[data-key="(\w+)"\]$/)[1]) };
       } };
     }
-    for (const id of ['simulation', 'scope', 'example', 'result', 'actions']) {
+    for (const id of ['simulation', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
+      'permissionStatus', 'stopStatus', 'recheck', 'stopAll', 'renew']) {
       assert.ok(html.includes(`id="${id}"`));
       nodes['#' + id] = {};
     }
@@ -171,8 +175,88 @@ function page(hash, intl = Intl) {
     const Date = { now: () => 1735689600000 };
     document.body = {};
     document.activeElement = document.body;
-    runInNewContext(script, { document, location, window, Date, Intl: intl });
-    return { document, location, events, draft, label, summary, editor, nav, nodes };
+    runInNewContext(script, { document, location, window, Date, Intl: intl, ...timers });
+    return { window, document, location, events, draft, label, summary, editor, nav, nodes };
+}
+
+for (const lang of ['en', 'ko']) {
+  const copy = catalog(html, lang);
+  test(`${lang}: explicit checks, revocation and stop do not transmit or resume`, async () => {
+    const { window, nodes, draft, location, events } = page('#' + lang);
+    draft.value = 'local 초안';
+    assert.equal(nodes['#fallback' + lang].hidden, true);
+    assert.match(nodes['#mac'].textContent, lang === 'ko' ? /실제 앱 연결 필요/ : /requires an app connection/);
+    assert.match(nodes['#stopAll'].textContent, lang === 'ko' ? /앱에 전체 정지 요청/ : /app to stop all tasks/);
+    assert.match(html, /id="controls" role="group" aria-labelledby="mac"/);
+    assert.match(html, /id="actions" role="group" aria-labelledby="scope"/);
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    for (const key of ['start', 'halt', 'approve', 'reject', 'cancel', 'deny']) {
+      assert.match(copy.get(key), lang === 'ko' ? /^모의: / : /^Simulation: /);
+    }
+    assert.equal(nodes['#permissionStatus'].textContent, copy.get('permissions'));
+    const calls = [];
+    let accessibility = 'denied';
+    window.hyperSkySafety = {
+      async permissions(...args) { calls.push(['check', ...args]); return { accessibility, screenRecording: 'unknown' }; },
+      async stopAll(...args) { calls.push(['stop', ...args]); return { stopped: true }; },
+    };
+    events.hashchange();
+    nodes['#actions'].children[0].onclick();
+    nodes['#actions'].children[0].onclick();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stopIdle'));
+    await nodes['#stopAll'].onclick();
+    for (const value of ['denied', 'granted', 'revoked']) {
+      accessibility = value;
+      await nodes['#recheck'].onclick();
+      assert.equal(nodes['#permissionStatus'].textContent,
+        `${copy.get('ax')}: ${copy.get(value === 'denied' ? 'refused' : value)} · ${copy.get('screen')}: ${copy.get('unknown')}`);
+      assert.equal(nodes['#stopStatus'].textContent, copy.get('confirmed'));
+    }
+    const other = lang === 'en' ? 'ko' : 'en';
+    location.hash = '#' + other;
+    events.hashchange();
+    assert.ok(nodes['#permissionStatus'].textContent.includes(catalog(html, other).get('revoked')));
+    assert.equal(nodes['#renew'].textContent, catalog(html, other).get('renew'));
+    assert.equal(draft.value, 'local 초안');
+    assert.deepEqual(calls, [['stop'], ['check'], ['check'], ['check']]);
+  });
+
+  test(`${lang}: disconnected, malformed and rejected responses never confirm`, async () => {
+    const { window, nodes } = page('#' + lang);
+    for (const fn of [undefined, () => ({ stopped: true }), async () => ({ stopped: false }),
+      async () => ({ stopped: true, extra: 1 }), async () => ({ stopped: 1 }),
+      async () => ({ accessibility: 'granted', screenRecording: 'invalid' }),
+      async () => { throw Error('private detail'); }]) {
+      window.hyperSkySafety = fn && { permissions: fn, stopAll: fn };
+      await nodes['#recheck'].onclick();
+      await nodes['#stopAll'].onclick();
+      assert.equal(nodes['#permissionStatus'].textContent, copy.get('unavailable'));
+      assert.equal(nodes['#stopStatus'].textContent, copy.get(fn ? 'unconfirmed' : 'stop'));
+    }
+  });
+
+  test(`${lang}: stop stays available during check; duplicate and late replies ignored`, async () => {
+    const timers = [], replies = [];
+    const { window, nodes } = page('#' + lang, Intl, {
+      setTimeout(fn, ms) { timers.push({ fn, ms }); }, clearTimeout() {},
+    });
+    const pending = () => new Promise(resolve => replies.push(resolve));
+    window.hyperSkySafety = { permissions: pending, stopAll: pending };
+    const check = nodes['#recheck'].onclick();
+    const stop = nodes['#stopAll'].onclick();
+    await nodes['#stopAll'].onclick();
+    await nodes['#recheck'].onclick();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stopping'));
+    assert.deepEqual(timers.map(t => t.ms), [2000, 2000]);
+    timers.forEach(t => t.fn());
+    await Promise.all([check, stop]);
+    replies[0]({ accessibility: 'granted', screenRecording: 'granted' });
+    replies[1]({ stopped: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes['#permissionStatus'].textContent, copy.get('unavailable'));
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('unconfirmed'));
+    assert.equal(nodes['#stopAll'].disabled, false);
+  });
 }
 
 for (const hash of ['', '#ko']) {

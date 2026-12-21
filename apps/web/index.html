@@ -30,20 +30,36 @@
         <p data-key="permissions">시스템 권한: 확인하지 않음</p>
         <p data-key="stop">정지 상태: 앱과 연결되지 않아 정지 완료 여부를 알 수 없습니다.</p>
         <div hidden>
+          <span data-key="mac">Mac 권한과 정지 (실제 앱 연결 필요)</span>
+          <span data-key="recheck">권한 다시 확인</span>
+          <span data-key="stopAll">앱에 전체 정지 요청</span>
+          <span data-key="ax">손쉬운 사용</span>
+          <span data-key="screen">화면 기록</span>
+          <span data-key="granted">허용됨</span>
+          <span data-key="refused">거부됨</span>
+          <span data-key="revoked">철회됨</span>
+          <span data-key="unknown">확인 불가</span>
+          <span data-key="checking">권한을 확인하고 있습니다.</span>
+          <span data-key="unavailable">앱에서 권한을 확인할 수 없습니다. 텍스트만 사용할 수 있습니다.</span>
+          <span data-key="stopIdle">정지 요청 전입니다.</span>
+          <span data-key="stopping">앱의 정지 확인을 기다리고 있습니다.</span>
+          <span data-key="unconfirmed">전체 정지를 확인하지 못했습니다. 앱에서 직접 확인하세요.</span>
+          <span data-key="confirmed">앱에서 전체 정지를 확인했습니다.</span>
+          <span data-key="renew">권한을 다시 확인해도 작업은 재개되지 않습니다. 새 작업은 앱에서 다시 승인해야 합니다.</span>
           <span data-key="example">예시: 메모에 ‘안녕하세요’ 입력</span>
           <span data-key="scope">모의 작업입니다. 실제 입력이나 권한 요청은 없습니다.</span>
           <span data-key="idle">예시를 시작하면 승인을 요청합니다.</span>
-          <span data-key="start">예시 시작</span>
+          <span data-key="start">모의: 예시 시작</span>
           <span data-key="waiting">승인 대기 중</span>
-          <span data-key="approve">한 번 승인</span>
+          <span data-key="approve">모의: 한 번 승인</span>
           <span data-key="approved">예시를 승인했습니다. 실제 입력은 없습니다.</span>
-          <span data-key="reject">요청 거부</span>
+          <span data-key="reject">모의: 요청 거부</span>
           <span data-key="rejected">이 요청을 거부했습니다.</span>
-          <span data-key="cancel">요청 취소</span>
+          <span data-key="cancel">모의: 요청 취소</span>
           <span data-key="cancelled">요청을 취소했습니다. 초안은 그대로입니다.</span>
-          <span data-key="halt">예시 정지</span>
+          <span data-key="halt">모의: 예시 정지</span>
           <span data-key="stopped">예시를 정지했습니다. 다시 시작하려면 새 승인이 필요합니다.</span>
-          <span data-key="deny">권한 거부 예시</span>
+          <span data-key="deny">모의: 권한 거부</span>
           <span data-key="denied">권한이 거부된 상황입니다. 예시를 진행할 수 없습니다.</span>
         </div>
       </aside>
@@ -61,20 +77,36 @@
         <p data-key="permissions">System permissions: not checked</p>
         <p data-key="stop">Stop status: this page is not connected to the app and cannot confirm a stop.</p>
         <div hidden>
+          <span data-key="mac">Mac permissions and stop controls (requires an app connection)</span>
+          <span data-key="recheck">Recheck permissions</span>
+          <span data-key="stopAll">Ask the app to stop all tasks</span>
+          <span data-key="ax">Accessibility</span>
+          <span data-key="screen">Screen Recording</span>
+          <span data-key="granted">Granted</span>
+          <span data-key="refused">Denied</span>
+          <span data-key="revoked">Revoked</span>
+          <span data-key="unknown">Unknown</span>
+          <span data-key="checking">Checking permissions.</span>
+          <span data-key="unavailable">Cannot check permissions with the app. Text only.</span>
+          <span data-key="stopIdle">No stop requested here yet.</span>
+          <span data-key="stopping">Waiting for the app to confirm the stop.</span>
+          <span data-key="unconfirmed">Stop not confirmed. Check directly in the app.</span>
+          <span data-key="confirmed">The app confirmed the stop for all tasks.</span>
+          <span data-key="renew">Rechecking does not resume work. New tasks require fresh approval in the app.</span>
           <span data-key="example">Example: Type “Hello” in a note</span>
           <span data-key="scope">Simulation only. No input is sent and no permissions are requested.</span>
           <span data-key="idle">Start the example to review a request.</span>
-          <span data-key="start">Start example</span>
+          <span data-key="start">Simulation: Start example</span>
           <span data-key="waiting">Awaiting approval</span>
-          <span data-key="approve">Approve once</span>
+          <span data-key="approve">Simulation: Approve once</span>
           <span data-key="approved">Example approved. No input was sent.</span>
-          <span data-key="reject">Reject request</span>
+          <span data-key="reject">Simulation: Reject request</span>
           <span data-key="rejected">Request rejected.</span>
-          <span data-key="cancel">Cancel request</span>
+          <span data-key="cancel">Simulation: Cancel request</span>
           <span data-key="cancelled">Request canceled. Your draft is unchanged.</span>
-          <span data-key="halt">Stop example</span>
+          <span data-key="halt">Simulation: Stop example</span>
           <span data-key="stopped">Example stopped. Restarting requires new approval.</span>
-          <span data-key="deny">Simulate permission denial</span>
+          <span data-key="deny">Simulation: Deny permission</span>
           <span data-key="denied">Permission denied in this example. The example cannot continue.</span>
         </div>
       </aside>
@@ -82,11 +114,21 @@
       <span hidden data-key="draft">Draft</span>
       <span hidden data-key="summary">{date} · Characters: {count}</span>
     </section>
+    <aside id="safety" hidden>
+      <h3 id="mac"></h3>
+      <p id="permissionStatus" role="status"></p>
+      <p id="stopStatus" role="alert"></p>
+      <div id="controls" role="group" aria-labelledby="mac">
+        <button type="button" id="stopAll"></button>
+        <button type="button" id="recheck"></button>
+      </div>
+      <p id="renew"></p>
+    </aside>
     <div id="simulation" hidden>
       <h2 id="example"></h2>
       <p id="scope"></p>
       <p id="result" role="status"></p>
-      <div id="actions"></div>
+      <div id="actions" role="group" aria-labelledby="scope"></div>
     </div>
     <div id="editor" hidden>
       <label for="draft"></label>

@@ -35,11 +35,86 @@ function showExample(moveFocus = false) {
   if (moveFocus) buttons[0].focus(); // Stop or start, never approval.
 }
 
+// Only explicit user requests cross the bridge. Neither result enables work.
+const recheck = document.querySelector('#recheck');
+const stop = document.querySelector('#stopAll');
+const allowed = ['granted', 'denied', 'revoked', 'unknown'];
+let permissions = 'permissions';
+let stopStatus = 'stopIdle';
+
+function renderSafety() {
+  const label = value => translate(value === 'denied' ? 'refused' : value);
+  document.querySelector('#permissionStatus').textContent = typeof permissions === 'string'
+    ? translate(permissions)
+    : `${translate('ax')}: ${label(permissions.accessibility)} · ${translate('screen')}: ${label(permissions.screenRecording)}`;
+  let hasStop = false;
+  try { hasStop = typeof window.hyperSkySafety?.stopAll === 'function'; }
+  catch { /* An inaccessible bridge cannot confirm a stop. */ }
+  document.querySelector('#stopStatus').textContent = translate(hasStop ? stopStatus : 'stop');
+  recheck.disabled = permissions === 'checking';
+  stop.disabled = stopStatus === 'stopping';
+}
+
+async function bounded(reply) {
+  if (!reply || typeof reply.then !== 'function') return null;
+  let timer;
+  try {
+    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); });
+    return await Promise.race([reply, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function exact(reply, fields) {
+  return reply !== null && typeof reply === 'object' && !Array.isArray(reply)
+    && Reflect.ownKeys(reply).length === fields.length
+    && fields.every(key => Object.getOwnPropertyDescriptor(reply, key)?.enumerable
+      && 'value' in Object.getOwnPropertyDescriptor(reply, key));
+}
+
+recheck.onclick = async () => {
+  if (recheck.disabled) return;
+  permissions = 'checking';
+  renderSafety();
+  let next = 'unavailable';
+  try {
+    const reply = await bounded(window.hyperSkySafety.permissions());
+    if (exact(reply, ['accessibility', 'screenRecording'])) {
+      const { accessibility, screenRecording } = reply;
+      if (allowed.includes(accessibility) && allowed.includes(screenRecording)) {
+        next = { accessibility, screenRecording };
+      }
+    }
+  } catch { /* No host details in the UI. */ }
+  permissions = next;
+  renderSafety();
+};
+
+stop.onclick = async () => {
+  if (stop.disabled) return;
+  stopStatus = 'stopping';
+  renderSafety();
+  let next = 'unconfirmed';
+  try {
+    const reply = await bounded(window.hyperSkySafety.stopAll());
+    if (exact(reply, ['stopped']) && reply.stopped === true) next = 'confirmed';
+  } catch { /* A missing bridge is not a stop acknowledgement. */ }
+  stopStatus = next;
+  renderSafety();
+};
+
 function switchLanguage(navigating = false) {
   const lang = location.hash === '#ko' ? 'ko' : 'en';
   const section = document.querySelector('#' + lang);
   const message = key => section.querySelector(`[data-key="${key}"]`).textContent;
   translate = message;
+  section.querySelector('aside').hidden = true; // Static fallback only.
+  for (const key of ['mac', 'stopAll', 'recheck', 'renew']) {
+    document.querySelector('#' + key).textContent = message(key);
+  }
+  renderSafety();
+  document.querySelector('#safety').hidden = false;
   document.querySelector('#example').textContent = message('example');
   document.querySelector('#scope').textContent = message('scope');
   document.querySelector('#simulation').hidden = false;
