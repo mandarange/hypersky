@@ -1,0 +1,25 @@
+name: Synthetic Python worker
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-worker:
+    if: github.event.repository.visibility == 'public' && github.event.repository.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Run offline worker tests
+        run: python3 -m unittest discover -s tests -p 'synthetic_worker_test.py' -v
+      - name: Compile worker without bytecode artifacts
+        run: python3 -B -m py_compile tools/synthetic_worker.py tests/synthetic_worker_test.py
+      - name: Confirm no bytecode was added
+        run: test -z "$(find tools tests -type f -name '*.pyc' -print -quit)"
