@@ -42,15 +42,28 @@ const allowed = ['granted', 'denied', 'revoked', 'unknown'];
 let permissions = 'permissions';
 let stopStatus = 'stopIdle';
 
+let stopTimer, permissionTimer;
+let stopHost, permissionHost;
+
+function bridge(method) {
+  try {
+    const host = window.hyperSkySafety;
+    if (typeof host?.[method] === 'function') return host;
+  } catch { /* Treat inaccessible methods as disconnected. */ }
+  return null;
+}
+
 function renderSafety() {
+  const host = bridge('stopAll');
+  if (stopStatus === 'confirmed' && host !== stopHost) stopStatus = 'expired';
+  if (typeof permissions === 'object' && bridge('permissions') !== permissionHost) permissions = 'unavailable';
   const label = value => translate(value === 'denied' ? 'refused' : value);
   document.querySelector('#permissionStatus').textContent = typeof permissions === 'string'
     ? translate(permissions)
     : `${translate('ax')}: ${label(permissions.accessibility)} · ${translate('screen')}: ${label(permissions.screenRecording)}`;
-  let hasStop = false;
-  try { hasStop = typeof window.hyperSkySafety?.stopAll === 'function'; }
-  catch { /* An inaccessible bridge cannot confirm a stop. */ }
-  document.querySelector('#stopStatus').textContent = translate(hasStop ? stopStatus : 'stop');
+  const offline = stopStatus === 'notSent' ? 'notSent' : 'stop';
+  document.querySelector('#stopStatus').textContent = translate(host ? stopStatus : offline);
+  stop.className = host ? 'connected' : '';
   recheck.disabled = permissions === 'checking';
   stop.disabled = stopStatus === 'stopping';
 }
@@ -75,11 +88,13 @@ function exact(reply, fields) {
 
 recheck.onclick = async () => {
   if (recheck.disabled) return;
+  clearTimeout(permissionTimer);
+  permissionHost = bridge('permissions');
   permissions = 'checking';
   renderSafety();
   let next = 'unavailable';
   try {
-    const reply = await bounded(window.hyperSkySafety.permissions());
+    const reply = await bounded(permissionHost?.permissions());
     if (exact(reply, ['accessibility', 'screenRecording'])) {
       const { accessibility, screenRecording } = reply;
       if (allowed.includes(accessibility) && allowed.includes(screenRecording)) {
@@ -88,19 +103,38 @@ recheck.onclick = async () => {
     }
   } catch { /* No host details in the UI. */ }
   permissions = next;
+  if (typeof next === 'object') {
+    permissionTimer = setTimeout(() => {
+      permissions = 'permissions';
+      renderSafety();
+    }, 5000);
+  }
   renderSafety();
 };
 
 stop.onclick = async () => {
   if (stop.disabled) return;
+  clearTimeout(stopTimer);
+  stopHost = bridge('stopAll');
+  if (!stopHost) {
+    stopStatus = 'notSent';
+    renderSafety();
+    return;
+  }
   stopStatus = 'stopping';
   renderSafety();
   let next = 'unconfirmed';
   try {
-    const reply = await bounded(window.hyperSkySafety.stopAll());
+    const reply = await bounded(stopHost.stopAll());
     if (exact(reply, ['stopped']) && reply.stopped === true) next = 'confirmed';
   } catch { /* A missing bridge is not a stop acknowledgement. */ }
   stopStatus = next;
+  if (next === 'confirmed') {
+    stopTimer = setTimeout(() => {
+      stopStatus = 'expired';
+      renderSafety();
+    }, 5000);
+  }
   renderSafety();
 };
 

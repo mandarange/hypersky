@@ -11,7 +11,7 @@ const keys = [
   'workspace', 'prompt', 'hint', 'local', 'settings', 'model', 'modelInfo',
   'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
   'mac', 'recheck', 'stopAll', 'ax', 'screen', 'granted', 'refused', 'revoked', 'unknown',
-  'checking', 'unavailable', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
+  'checking', 'unavailable', 'notSent', 'expired', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
   'approved', 'reject', 'rejected', 'cancel', 'cancelled', 'halt', 'stopped', 'deny', 'denied',
 ];
 
@@ -202,6 +202,41 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
 
 for (const lang of ['en', 'ko']) {
   const copy = catalog(html, lang);
+  test(`${lang}: offline stop explains non-delivery and native fallback`, async () => {
+    const { nodes } = page('#' + lang);
+    const before = nodes['#stopStatus'].textContent;
+    assert.match(before, lang === 'ko' ? /보낼 수 없/ : /cannot send/);
+    await nodes['#stopAll'].onclick();
+    assert.notEqual(nodes['#stopStatus'].textContent, before);
+    assert.match(nodes['#stopStatus'].textContent, lang === 'ko' ? /보내지 못/ : /not sent/);
+    for (const message of [before, nodes['#stopStatus'].textContent]) {
+      assert.match(message, lang === 'ko' ? /안전 → 모두 정지/ : /Safety → Stop All/);
+    }
+  });
+
+  test(`${lang}: snapshots expire without interaction and never return on reconnect`, async () => {
+    const timers = new Set();
+    const { window, nodes, events } = page('#' + lang, Intl, {
+      setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+      clearTimeout(t) { timers.delete(t); },
+    });
+    const host = { async stopAll() { return { stopped: true }; },
+      async permissions() { return { accessibility: 'granted', screenRecording: 'granted' }; } };
+    window.hyperSkySafety = host;
+    await nodes['#stopAll'].onclick();
+    await nodes['#recheck'].onclick();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('confirmed'));
+    for (const t of [...timers]) { assert.ok(t.ms <= 5000); t.fn(); }
+    assert.notEqual(nodes['#stopStatus'].textContent, copy.get('confirmed'));
+    assert.ok(!nodes['#permissionStatus'].textContent.includes(copy.get('granted')));
+    await nodes['#stopAll'].onclick();
+    window.hyperSkySafety = undefined;
+    events.hashchange();
+    window.hyperSkySafety = host;
+    events.hashchange();
+    assert.notEqual(nodes['#stopStatus'].textContent, copy.get('confirmed'));
+  });
+
   test(`${lang}: explicit checks, revocation and stop do not transmit or resume`, async () => {
     const { window, nodes, draft, location, events } = page('#' + lang);
     draft.value = 'local 초안';
@@ -252,7 +287,7 @@ for (const lang of ['en', 'ko']) {
       await nodes['#recheck'].onclick();
       await nodes['#stopAll'].onclick();
       assert.equal(nodes['#permissionStatus'].textContent, copy.get('unavailable'));
-      assert.equal(nodes['#stopStatus'].textContent, copy.get(fn ? 'unconfirmed' : 'stop'));
+      assert.equal(nodes['#stopStatus'].textContent, copy.get(fn ? 'unconfirmed' : 'notSent'));
     }
   });
 
