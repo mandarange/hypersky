@@ -49,8 +49,8 @@
           <span data-key="unconfirmed">정지 여부를 확인할 수 없습니다. Mac 앱 메뉴에서 안전 → 모두 정지를 선택하세요.</span>
           <span data-key="confirmed">앱에서 전체 정지를 확인했습니다.</span>
           <span data-key="renew">권한을 다시 확인해도 작업은 재개되지 않습니다. 새 작업은 앱에서 다시 승인해야 합니다.</span>
-          <span data-key="example">예시: 메모에 ‘안녕하세요’ 입력</span>
-          <span data-key="scope">모의 작업입니다. 실제 입력이나 권한 요청은 없습니다.</span>
+          <span data-key="example">예시: 메모에 ‘Hello’ 입력</span>
+          <span data-key="scope">모의 작업 · 실제 입력·외부 전송 없음 · 권한 요청 없음</span>
           <span data-key="idle">예시를 시작하면 승인을 요청합니다.</span>
           <span data-key="start">모의: 예시 시작</span>
           <span data-key="waiting">승인 대기 중</span>
@@ -69,7 +69,8 @@
       <span hidden data-key="workspace">작업 공간</span>
       <span hidden data-key="prompt">어떤 작업을 할까요?</span>
       <span hidden data-key="hint">작업을 설명해 주세요…</span>
-      <span hidden data-key="local">초안은 이 화면에만 남습니다. 모의 작업에는 사용하지 않습니다.</span>
+      <span hidden data-key="local">초안은 이 화면에만 남습니다.</span>
+      <span hidden data-key="badge">데모</span>
       <span hidden data-key="settings">모델 및 권한 설정</span>
       <span hidden data-key="model">모델</span>
       <span hidden data-key="modelInfo">모델 연결을 확인할 수 없습니다. 이 화면에서는 모델을 설정하거나 초안을 전송할 수 없습니다.</span>
@@ -106,7 +107,7 @@
           <span data-key="confirmed">The app confirmed the stop for all tasks.</span>
           <span data-key="renew">Rechecking does not resume work. New tasks require fresh approval in the app.</span>
           <span data-key="example">Example: Type “Hello” in a note</span>
-          <span data-key="scope">Simulation only. No input is sent and no permissions are requested.</span>
+          <span data-key="scope">Simulation only. No real input. No external transfer. No permission requests.</span>
           <span data-key="idle">Start the example to review a request.</span>
           <span data-key="start">Simulation: Start example</span>
           <span data-key="waiting">Awaiting approval</span>
@@ -125,7 +126,8 @@
       <span hidden data-key="workspace">Workspace</span>
       <span hidden data-key="prompt">What would you like to do?</span>
       <span hidden data-key="hint">Describe a task…</span>
-      <span hidden data-key="local">This draft stays on this page. The simulation won’t use it.</span>
+      <span hidden data-key="local">This draft stays on this page.</span>
+      <span hidden data-key="badge">Demo</span>
       <span hidden data-key="settings">Model and permission settings</span>
       <span hidden data-key="model">Model</span>
       <span hidden data-key="modelInfo">Model connection unknown. This page cannot configure a model or send your draft.</span>
@@ -133,20 +135,10 @@
       <span hidden data-key="draft">Draft</span>
       <span hidden data-key="summary">{date} · Characters: {count}</span>
     </section>
-    <div id="composer" hidden>
-      <p id="workspace"></p>
-      <h2 id="prompt"></h2>
-      <div id="editor" hidden>
-        <label for="draft"></label>
-        <textarea id="draft" rows="3" autocomplete="off" spellcheck="false" aria-describedby="local"></textarea>
-        <p id="local"></p>
-        <small id="summary"></small>
-      </div>
-    </div>
     <aside id="safety" hidden>
       <h3 id="mac"></h3>
-      <p id="permissionStatus" role="status"></p>
       <p id="stopStatus" role="alert"></p>
+      <p id="permissionStatus" role="status"></p>
       <div id="controls" role="group" aria-labelledby="mac">
         <button type="button" id="stopAll" aria-describedby="stopStatus"></button>
         <button type="button" id="recheck"></button>
@@ -159,7 +151,18 @@
         <p id="permissionInfo"></p>
       </details>
     </aside>
+    <div id="composer" hidden role="group" aria-labelledby="prompt">
+      <p id="workspace"></p>
+      <h2 id="prompt"></h2>
+      <div id="editor" hidden>
+        <label for="draft"></label>
+        <textarea id="draft" rows="3" autocomplete="off" spellcheck="false" aria-describedby="local"></textarea>
+        <p id="local"></p>
+        <small id="summary"></small>
+      </div>
+    </div>
     <div id="simulation" hidden>
+      <strong id="badge"></strong>
       <h2 id="example"></h2>
       <p id="scope"></p>
       <p id="result" role="status"></p>

@@ -8,7 +8,7 @@ const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = [
   'title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access',
-  'workspace', 'prompt', 'hint', 'local', 'settings', 'model', 'modelInfo',
+  'workspace', 'prompt', 'hint', 'local', 'settings', 'model', 'modelInfo', 'badge',
   'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
   'mac', 'recheck', 'stopAll', 'ax', 'screen', 'granted', 'refused', 'revoked', 'unknown',
   'checking', 'unavailable', 'notSent', 'expired', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
@@ -37,7 +37,7 @@ for (const lang of ['ko', 'en']) {
       [['reject'], 'rejected'], [['cancel'], 'cancelled'], [['halt'], 'stopped'],
       [['deny'], 'denied'], [['approve', 'halt'], 'stopped'], [['approve', 'deny'], 'denied'],
     ]) {
-      const { nodes, document, location, events, draft } = page('#' + lang);
+      const { nodes, document, location, events, draft } = page('#' + lang, Intl, undefined, '?demo');
       draft.value = 'private draft';
       const buttons = () => nodes['#actions'].children;
       const get = key => buttons().find(b => b.textContent === catalog(html, lang).get(key));
@@ -48,6 +48,12 @@ for (const lang of ['ko', 'en']) {
           const copy = catalog(html, next);
           assert.equal(nodes['#result'].textContent, copy.get(key));
           assert.equal(nodes['#scope'].textContent, copy.get('scope'));
+          if (key === 'waiting') {
+            assert.match(nodes['#scope'].textContent, next === 'ko' ? /외부 전송 없음/ : /No external transfer/);
+            assert.match(nodes['#example'].textContent, /Hello/);
+            const deny = next === 'ko' ? '모의: 권한 거부' : 'Simulation: Deny permission';
+            assert.ok(buttons().some(button => button.textContent === deny));
+          }
           assert.equal(draft.value, 'private draft');
           assert.ok(buttons().every(b => b.type === 'button'));
         }
@@ -71,7 +77,7 @@ for (const lang of ['ko', 'en']) {
       get('start').onclick();
       late();
       check('waiting');
-      assert.equal(page('#' + lang).nodes['#result'].textContent, catalog(html, lang).get('idle'));
+      assert.equal(page('#' + lang, Intl, undefined, '?demo').nodes['#result'].textContent, catalog(html, lang).get('idle'));
     }
   });
 }
@@ -148,6 +154,94 @@ test('workspace preserves a local draft and never implies a configured model', (
   assert.match(html, /href="workspace.css"/);
 });
 
+test('stop stays before the draft in reading and tab order, outside collapsed settings', () => {
+  const safety = html.match(/<aside id="safety"[^>]*>(.*?)<\/aside>/s);
+  assert.ok(safety && safety.index < html.indexOf('id="composer"'));
+  const visible = safety[1].split('<details')[0];
+  assert.match(visible, /id="stopStatus"[^>]*>[\s\S]*<button [^>]*id="stopAll"/);
+  assert.doesNotMatch(visible, /\bhidden\b|tabindex=/);
+  assert.doesNotMatch(html, /tabindex="[1-9]/);
+});
+
+test('320 CSS px and 200% zoom use one wrapping column, safety before draft', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  const narrow = css.match(/@media \(max-width: ([\d.]+)rem\)\s*\{\s*main\s*\{([^}]+)}/);
+  assert.ok(narrow);
+  // Static contract only. Page zoom halves the CSS viewport at 200%.
+  for (const [width, zoom] of [[320, 1], [640, 2], [1280, 2], [1079, 1]]) {
+    assert.ok(width / zoom <= Number(narrow[1]) * 16);
+  }
+  assert.match(narrow[2], /grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(narrow[2], /'language' 'safety' 'draft' 'demo'/);
+  assert.match(css, /button\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+  assert.doesNotMatch(css, /(?:^|[;{])\s*order\s*:/m);
+});
+
+test('1280×720 places safety below the header; 1280×820 keeps the side panel', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  const wide = css.match(/main\s*\{[^}]*grid-template-areas: ([^;]+);/);
+  const low = css.match(/@media \(height < (\d+)px\)\s*\{\s*main\s*\{[^}]*grid-template-areas: ([^;]+);/);
+  assert.ok(wide && low);
+  // Compare declared rows, not rendered dimensions. Width stays above the narrow breakpoint.
+  const rows = height => height < Number(low[1]) ? low[2] : wide[1];
+  for (const height of [720, 779.5]) {
+    assert.match(rows(height), /^'brand language' 'safety safety' 'draft draft'/);
+  }
+  for (const height of [780, 820]) {
+    assert.match(rows(height), /^'brand language' 'draft safety'/);
+  }
+  assert.ok(html.indexOf('id="stopStatus"') < html.indexOf('id="permissionStatus"'));
+});
+
+for (const lang of ['en', 'ko']) {
+  test(`${lang}: product and demo never share controls or pending decisions`, async () => {
+    const { nodes, events, location, window, draft } = page('#' + lang);
+    const copy = catalog(html, lang);
+    const buttons = () => nodes['#actions'].children;
+    const product = () => {
+      assert.equal(nodes['#simulation'].hidden, true);
+      assert.equal(buttons().length, 0);
+      for (const id of ['badge', 'scope', 'example', 'result']) assert.equal(nodes['#' + id].textContent, '');
+      assert.doesNotMatch(nodes['#local'].textContent, /모의|데모|simulation|demo/i);
+    };
+    product();
+    draft.value = 'draft';
+    location.search = '?demo';
+    events.popstate();
+    assert.equal(nodes['#badge'].textContent, copy.get('badge'));
+    buttons()[0].onclick();
+    assert.ok(buttons().every(b => b['aria-label'].startsWith(copy.get('badge') + ':')));
+    const approve = buttons().find(b => b.textContent === copy.get('approve')).onclick;
+    const halt = buttons()[0].onclick;
+    halt();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    buttons()[0].onclick();
+    const pending = buttons().find(b => b.textContent === copy.get('approve')).onclick;
+    let finish;
+    window.hyperSkySafety = { stopAll: () => new Promise(resolve => { finish = resolve; }) };
+    events.focus();
+    product();
+    const stopping = nodes['#stopAll'].onclick();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stopping'));
+    window.hyperSkySafety = undefined;
+    events.focus();
+    finish({ stopped: true });
+    await stopping;
+    approve(); pending();
+    assert.equal(nodes['#result'].textContent, copy.get('idle'));
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    assert.equal(nodes['#stopAll'].disabled, false);
+    assert.equal(draft.value, 'draft');
+  });
+}
+
+test('theme, forced colors and reduced motion are explicit', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  assert.match(css, /prefers-color-scheme: dark/);
+  assert.match(css, /forced-colors: active[^}]+dashed CanvasText/);
+  assert.match(css, /prefers-reduced-motion: reduce[^}]+transition: none; transform: none/);
+});
+
 test('static links and one shared editor', () => {
   // Only the brand and language switcher have text outside the two catalogs.
   const body = html.match(/<body[^>]*>(.*?)<\/body>/s)[1];
@@ -163,7 +257,7 @@ test('static links and one shared editor', () => {
   for (const lang of ['en', 'ko']) assert.ok(html.includes(`href="#${lang}" lang="${lang}"`));
 });
 
-function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
+function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }, search = '') {
     const draft = { value: '' }, label = {}, summary = {}, editor = { hidden: true };
     const nav = { setAttribute(name, value) { this[name] = value; } };
     const nodes = { '#draft': draft, '#summary': summary, '#editor': editor, 'label[for="draft"]': label, nav };
@@ -178,7 +272,7 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
       } };
     }
     for (const id of ['composer', 'workspace', 'prompt', 'local', 'settings', 'model', 'modelInfo', 'permissionInfo',
-      'simulation', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
+      'simulation', 'badge', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
       'permissionStatus', 'stopStatus', 'recheck', 'stopAll', 'renew']) {
       assert.ok(html.includes(`id="${id}"`));
       nodes['#' + id] = {};
@@ -188,10 +282,10 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
       documentElement: {}, querySelector: selector => nodes[selector],
       createElement(tag) {
         assert.equal(tag, 'button');
-        return { focus() { document.activeElement = this; } };
+        return { setAttribute: nav.setAttribute, focus() { document.activeElement = this; } };
       },
     };
-    const location = { hash }, events = {};
+    const location = { hash, search }, events = {};
     const window = { addEventListener(name, fn) { events[name] = fn; } };
     const Date = { now: () => 1735689600000 };
     document.body = {};
@@ -257,8 +351,8 @@ for (const lang of ['en', 'ko']) {
       async stopAll(...args) { calls.push(['stop', ...args]); return { stopped: true }; },
     };
     events.hashchange();
-    nodes['#actions'].children[0].onclick();
-    nodes['#actions'].children[0].onclick();
+    assert.equal(nodes['#simulation'].hidden, true);
+    assert.equal(nodes['#actions'].children.length, 0);
     assert.equal(nodes['#stopStatus'].textContent, copy.get('stopIdle'));
     await nodes['#stopAll'].onclick();
     for (const value of ['denied', 'granted', 'revoked']) {
