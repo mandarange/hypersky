@@ -1,0 +1,89 @@
+:root {
+  --paper: #fff; --canvas: #f4f7fc; --ink: #10294f; --muted: #50637d;
+  --line: #dce4f0; --blue: #1654c4; --demo: #eaf1ff; --alert: #fff3f1; --red: #941f26;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #142743; --canvas: #0b182b; --ink: #f2f7ff; --muted: #bdcde3;
+    --line: #405572; --blue: #a6ceff; --demo: #1b3459; --alert: #44232e; --red: #ffb9b4;
+  }
+}
+body {
+  --sky: #e5eeff;
+  min-height: 100vh; background: linear-gradient(22deg, #f8fbff, var(--sky));
+  color: var(--ink); font: 1.0625rem/1.53 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  body { background: linear-gradient(22deg, #090f1f, #15294b); }
+}
+:lang(ko) { word-break: keep-all; }
+#summary { font-variant-numeric: tabular-nums; }
+#editor { box-shadow: 0 1rem 3rem #10294f0c; }
+#editor textarea { font-size: 1.4375rem; min-height: 9rem; }
+#badge { display: inline-block; padding: .3rem .9rem; margin-bottom: 1rem; background: var(--blue); color: var(--paper); border-radius: 2rem; }
+#actions { border: 2px dashed var(--blue); padding: .875rem; border-radius: 1rem; }
+#actions button, #controls button { min-height: 3.375rem; transition: transform 120ms; }
+button:active:not(:disabled) { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) {
+  #actions button, #controls button { transition: none; transform: none; }
+}
+@media (forced-colors: active) {
+  #actions { border: 2px dashed CanvasText; }
+  #badge, #controls { border: 2px solid CanvasText; }
+  body { background: Canvas; }
+}
+main {
+  max-width: 73rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3.5rem) 3rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 34%);
+  grid-template-areas: 'brand language' 'draft safety' 'demo safety' 'notice notice';
+  gap: 2rem 2.5rem; overflow-wrap: anywhere;
+}
+h1 { grid-area: brand; font-size: 1.5rem; margin: 0; min-height: 5rem; color: var(--ink); }
+h1 img { width: 3rem; height: 3rem; }
+nav { grid-area: language; align-self: center; justify-self: end; }
+nav a { display: inline-block; border-radius: .7rem; padding: .65rem 1rem; color: var(--muted); }
+nav a[aria-current] { background: var(--paper); color: var(--blue); }
+/* Keep the static language selectors, but give the fragment no bottom scroll target. */
+section { display: contents; }
+.notice { grid-area: notice; border-top: 1px solid var(--line); color: var(--muted); font-size: .9375rem; }
+#composer { grid-area: draft; }
+#workspace, #scope, #editor label { font-weight: 700; color: var(--blue); font-size: .9rem; }
+#workspace { margin: 0; }
+#workspace::before { content: ''; display: inline-block; width: 2rem; border-top: .25rem solid; margin: 0 .75rem .2rem 0; }
+#prompt { margin: .7rem 0 1.5rem; font-size: clamp(1.8rem, 4vw, 2.875rem); letter-spacing: -.035em; line-height: 1.2; }
+#editor, #simulation, #safety { border-radius: 1.25rem; padding: clamp(1rem, 2.2vw, 1.75rem); margin: 0; }
+#editor, #safety { background: var(--paper); border: 1px solid var(--line); }
+#editor:focus-within { outline: 2px solid var(--blue); }
+textarea { border: 0; background: var(--paper); color: inherit; font-size: 1.3rem; margin: .6rem 0; }
+textarea::placeholder { color: var(--muted); }
+#local, #summary, #renew, #modelInfo, #permissionInfo { color: var(--muted); font-size: .9375rem; }
+#local, details { border-top: 1px solid var(--line); padding-top: 1rem; margin: 1rem 0 0; }
+#simulation { grid-area: draft; background: var(--demo); }
+#safety { position: sticky; top: 1rem; }
+@media (height < 780px), (max-width: 67.5rem) { #safety { position: static; } }
+#example { margin: 0; font-size: 1.35rem; }
+#result { font-size: 1.2rem; }
+#actions button, #recheck { color: var(--blue); background: var(--paper); }
+#safety { grid-area: safety; align-self: start; }
+#mac { font-size: 1.3rem; line-height: 1.3; }
+#permissionStatus { flex-basis: 100%; padding: .75rem 0; border-top: 1px solid var(--line); margin: 0; }
+#stopStatus { padding: 1.25rem; border-radius: 1rem; color: var(--red); background: var(--alert); }
+#controls { margin: 1rem 0; }
+#controls button { width: 100%; }
+button, summary { min-height: 2.75rem; }
+summary { cursor: pointer; font-weight: 600; color: var(--blue); }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+@media (height < 780px) {
+  main { grid-template-areas: 'brand language' 'safety safety' 'draft draft' 'demo demo' 'notice notice'; gap: 1rem 2.5rem; }
+  #controls button { width: auto; }
+  #permissionStatus { padding: .5rem 0; }
+}
+@media (max-width: 67.5rem) {
+  main { grid-template-columns: minmax(0, 1fr); gap: 1rem; grid-template-areas: 'brand' 'language' 'safety' 'draft' 'demo' 'notice'; }
+  main > *, textarea { min-width: 0; }
+  button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  #stopStatus { padding: .75rem; }
+  nav { justify-self: start; }
+  h1 { min-height: 3.5rem; }
+}

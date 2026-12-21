@@ -8,6 +8,7 @@ const html = readFileSync(new URL('index.html', web), 'utf8');
 const script = readFileSync(new URL('i18n.js', web), 'utf8');
 const keys = [
   'title', 'notice', 'language', 'draft', 'summary', 'blocked', 'access',
+  'workspace', 'prompt', 'hint', 'local', 'settings', 'model', 'modelInfo', 'badge',
   'status', 'permissions', 'stop', 'example', 'scope', 'idle', 'start', 'waiting', 'approve',
   'mac', 'recheck', 'stopAll', 'ax', 'screen', 'granted', 'refused', 'revoked', 'unknown',
   'checking', 'unavailable', 'notSent', 'expired', 'stopIdle', 'stopping', 'unconfirmed', 'confirmed', 'renew',
@@ -36,7 +37,7 @@ for (const lang of ['ko', 'en']) {
       [['reject'], 'rejected'], [['cancel'], 'cancelled'], [['halt'], 'stopped'],
       [['deny'], 'denied'], [['approve', 'halt'], 'stopped'], [['approve', 'deny'], 'denied'],
     ]) {
-      const { nodes, document, location, events, draft } = page('#' + lang);
+      const { nodes, document, location, events, draft } = page('#' + lang, Intl, undefined, '?demo');
       draft.value = 'private draft';
       const buttons = () => nodes['#actions'].children;
       const get = key => buttons().find(b => b.textContent === catalog(html, lang).get(key));
@@ -47,6 +48,12 @@ for (const lang of ['ko', 'en']) {
           const copy = catalog(html, next);
           assert.equal(nodes['#result'].textContent, copy.get(key));
           assert.equal(nodes['#scope'].textContent, copy.get('scope'));
+          if (key === 'waiting') {
+            assert.match(nodes['#scope'].textContent, next === 'ko' ? /외부 전송 없음/ : /No external transfer/);
+            assert.match(nodes['#example'].textContent, /Hello/);
+            const deny = next === 'ko' ? '모의: 권한 거부' : 'Simulation: Deny permission';
+            assert.ok(buttons().some(button => button.textContent === deny));
+          }
           assert.equal(draft.value, 'private draft');
           assert.ok(buttons().every(b => b.type === 'button'));
         }
@@ -70,7 +77,7 @@ for (const lang of ['ko', 'en']) {
       get('start').onclick();
       late();
       check('waiting');
-      assert.equal(page('#' + lang).nodes['#result'].textContent, catalog(html, lang).get('idle'));
+      assert.equal(page('#' + lang, Intl, undefined, '?demo').nodes['#result'].textContent, catalog(html, lang).get('idle'));
     }
   });
 }
@@ -128,6 +135,113 @@ for (const lang of ['en', 'ko']) {
   });
 }
 
+test('workspace preserves a local draft and never implies a configured model', () => {
+  const { nodes, draft, location, events } = page('');
+  draft.value = 'local only';
+  for (const lang of ['ko', 'en']) {
+    location.hash = '#' + lang;
+    events.hashchange();
+    const copy = catalog(html, lang);
+    assert.equal(nodes['#composer'].hidden, false);
+    assert.equal(nodes['#model'].textContent, `${copy.get('model')}: ${copy.get('unknown')}`);
+    assert.equal(nodes['#permissionInfo'].textContent, copy.get('access'));
+    assert.equal(draft.placeholder, copy.get('hint'));
+    assert.equal(draft.value, 'local only');
+    assert.ok(!nodes['#modelInfo'].textContent.includes(draft.value));
+  }
+  assert.match(html, /<summary id="settings">/);
+  assert.match(html, /aria-describedby="local"/);
+  assert.match(html, /href="workspace.css"/);
+});
+
+test('stop stays before the draft in reading and tab order, outside collapsed settings', () => {
+  const safety = html.match(/<aside id="safety"[^>]*>(.*?)<\/aside>/s);
+  assert.ok(safety && safety.index < html.indexOf('id="composer"'));
+  const visible = safety[1].split('<details')[0];
+  assert.match(visible, /id="stopStatus"[^>]*>[\s\S]*<button [^>]*id="stopAll"/);
+  assert.doesNotMatch(visible, /\bhidden\b|tabindex=/);
+  assert.doesNotMatch(html, /tabindex="[1-9]/);
+});
+
+test('320 CSS px and 200% zoom use one wrapping column, safety before draft', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  const narrow = css.match(/@media \(max-width: ([\d.]+)rem\)\s*\{\s*main\s*\{([^}]+)}/);
+  assert.ok(narrow);
+  // Static contract only. Page zoom halves the CSS viewport at 200%.
+  for (const [width, zoom] of [[320, 1], [640, 2], [1280, 2], [1079, 1]]) {
+    assert.ok(width / zoom <= Number(narrow[1]) * 16);
+  }
+  assert.match(narrow[2], /grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(narrow[2], /'language' 'safety' 'draft' 'demo'/);
+  assert.match(css, /button\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+  assert.doesNotMatch(css, /(?:^|[;{])\s*order\s*:/m);
+});
+
+test('1280×720 places safety below the header; 1280×820 keeps the side panel', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  const wide = css.match(/main\s*\{[^}]*grid-template-areas: ([^;]+);/);
+  const low = css.match(/@media \(height < (\d+)px\)\s*\{\s*main\s*\{[^}]*grid-template-areas: ([^;]+);/);
+  assert.ok(wide && low);
+  // Compare declared rows, not rendered dimensions. Width stays above the narrow breakpoint.
+  const rows = height => height < Number(low[1]) ? low[2] : wide[1];
+  for (const height of [720, 779.5]) {
+    assert.match(rows(height), /^'brand language' 'safety safety' 'draft draft'/);
+  }
+  for (const height of [780, 820]) {
+    assert.match(rows(height), /^'brand language' 'draft safety'/);
+  }
+  assert.ok(html.indexOf('id="stopStatus"') < html.indexOf('id="permissionStatus"'));
+});
+
+for (const lang of ['en', 'ko']) {
+  test(`${lang}: product and demo never share controls or pending decisions`, async () => {
+    const { nodes, events, location, window, draft } = page('#' + lang);
+    const copy = catalog(html, lang);
+    const buttons = () => nodes['#actions'].children;
+    const product = () => {
+      assert.equal(nodes['#simulation'].hidden, true);
+      assert.equal(buttons().length, 0);
+      for (const id of ['badge', 'scope', 'example', 'result']) assert.equal(nodes['#' + id].textContent, '');
+      assert.doesNotMatch(nodes['#local'].textContent, /모의|데모|simulation|demo/i);
+    };
+    product();
+    draft.value = 'draft';
+    location.search = '?demo';
+    events.popstate();
+    assert.equal(nodes['#badge'].textContent, copy.get('badge'));
+    buttons()[0].onclick();
+    assert.ok(buttons().every(b => b['aria-label'].startsWith(copy.get('badge') + ':')));
+    const approve = buttons().find(b => b.textContent === copy.get('approve')).onclick;
+    const halt = buttons()[0].onclick;
+    halt();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    buttons()[0].onclick();
+    const pending = buttons().find(b => b.textContent === copy.get('approve')).onclick;
+    let finish;
+    window.hyperSkySafety = { stopAll: () => new Promise(resolve => { finish = resolve; }) };
+    events.focus();
+    product();
+    const stopping = nodes['#stopAll'].onclick();
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stopping'));
+    window.hyperSkySafety = undefined;
+    events.focus();
+    finish({ stopped: true });
+    await stopping;
+    approve(); pending();
+    assert.equal(nodes['#result'].textContent, copy.get('idle'));
+    assert.equal(nodes['#stopStatus'].textContent, copy.get('stop'));
+    assert.equal(nodes['#stopAll'].disabled, false);
+    assert.equal(draft.value, 'draft');
+  });
+}
+
+test('theme, forced colors and reduced motion are explicit', () => {
+  const css = readFileSync(new URL('workspace.css', web), 'utf8');
+  assert.match(css, /prefers-color-scheme: dark/);
+  assert.match(css, /forced-colors: active[^}]+dashed CanvasText/);
+  assert.match(css, /prefers-reduced-motion: reduce[^}]+transition: none; transform: none/);
+});
+
 test('static links and one shared editor', () => {
   // Only the brand and language switcher have text outside the two catalogs.
   const body = html.match(/<body[^>]*>(.*?)<\/body>/s)[1];
@@ -143,7 +257,7 @@ test('static links and one shared editor', () => {
   for (const lang of ['en', 'ko']) assert.ok(html.includes(`href="#${lang}" lang="${lang}"`));
 });
 
-function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
+function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }, search = '') {
     const draft = { value: '' }, label = {}, summary = {}, editor = { hidden: true };
     const nav = { setAttribute(name, value) { this[name] = value; } };
     const nodes = { '#draft': draft, '#summary': summary, '#editor': editor, 'label[for="draft"]': label, nav };
@@ -151,13 +265,15 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
       const messages = catalog(html, lang);
       nodes[`nav a[href="#${lang}"]`] = {
         setAttribute: nav.setAttribute, removeAttribute(name) { delete this[name]; },
+        focus() { document.activeElement = this; },
       };
       nodes['#' + lang] = { focus() { document.activeElement = this; }, querySelector(selector) {
         if (selector === 'aside') return nodes['#fallback' + lang] ??= {};
         return { textContent: messages.get(selector.match(/^\[data-key="(\w+)"\]$/)[1]) };
       } };
     }
-    for (const id of ['simulation', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
+    for (const id of ['composer', 'workspace', 'prompt', 'local', 'settings', 'model', 'modelInfo', 'permissionInfo',
+      'simulation', 'badge', 'scope', 'example', 'result', 'actions', 'safety', 'mac',
       'permissionStatus', 'stopStatus', 'recheck', 'stopAll', 'renew']) {
       assert.ok(html.includes(`id="${id}"`));
       nodes['#' + id] = {};
@@ -167,11 +283,15 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
       documentElement: {}, querySelector: selector => nodes[selector],
       createElement(tag) {
         assert.equal(tag, 'button');
-        return { focus() { document.activeElement = this; } };
+        return { setAttribute: nav.setAttribute, focus() { document.activeElement = this; } };
       },
     };
-    const location = { hash }, events = {};
-    const window = { addEventListener(name, fn) { events[name] = fn; } };
+    const location = { hash, search }, events = {};
+    const window = {
+      addEventListener(name, fn) { events[name] = fn; },
+      scrollY: 900, scrollTo(x, y) { this.scrollY = y; },
+      setTimeout(fn, ms) { assert.equal(ms, 0); events.afterNavigation = fn; },
+    };
     const Date = { now: () => 1735689600000 };
     document.body = {};
     document.activeElement = document.body;
@@ -181,6 +301,82 @@ function page(hash, intl = Intl, timers = { setTimeout, clearTimeout }) {
 
 for (const lang of ['en', 'ko']) {
   const copy = catalog(html, lang);
+  test(`${lang}: direct entry, language links and history restore the safety viewport`, () => {
+    const css = readFileSync(new URL('workspace.css', web), 'utf8');
+    assert.match(css, /section\s*\{\s*display: contents;/);
+    assert.doesNotMatch(html, /<section [^>]*tabindex/);
+    const start = '#' + lang, other = lang === 'ko' ? '#en' : '#ko';
+    for (const search of ['', '?demo']) {
+      const { window, nodes, draft, location, events } = page(start, Intl, undefined, search);
+      draft.value = '초안 A';
+      for (const [hash, event] of [[start, 'pageshow'], [other, 'hashchange'],
+        [start, 'popstate'], [other, 'popstate'], [start, 'hashchange']]) {
+        location.hash = hash;
+        events.afterNavigation = undefined;
+        events[event]();
+        if (event === 'popstate') events.hashchange();
+        window.scrollY = 900; // Simulate fragment/history scrolling after the event.
+        events.afterNavigation();
+        assert.equal(window.scrollY, 0);
+        assert.equal(nodes['#safety'].hidden, false);
+        assert.equal(nodes['#stopStatus'].textContent, catalog(html, hash.slice(1)).get('stop'));
+        assert.equal(draft.value, '초안 A');
+      }
+    }
+  });
+
+  for (const transition of ['restore', 'reconnect', 'demo reconnect']) {
+    test(`${lang}: ${transition} retains uncertain stops, expires confirmations and ignores stale replies`, async () => {
+      for (const result of ['late', 'timeout', 'reject', 'false', 'confirmed', 'unconfirmed']) {
+        const timers = new Set();
+        const { window, nodes, events } = page('#' + lang, Intl, {
+          setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+          clearTimeout(t) { timers.delete(t); },
+        }, transition === 'demo reconnect' ? '?demo' : '');
+        let resolve, reject, calls = 0;
+        const host = { stopAll() { calls++; return new Promise((ok, no) => { resolve = ok; reject = no; }); } };
+        window.hyperSkySafety = host;
+        events.focus();
+        const pending = nodes['#stopAll'].onclick();
+        if (result === 'confirmed' || result === 'unconfirmed') {
+          resolve({ stopped: result === 'confirmed' });
+          await pending;
+          assert.equal(nodes['#stopStatus'].textContent, copy.get(result));
+        }
+        if (transition === 'restore') { events.pagehide(); events.pageshow(); }
+        else {
+          window.hyperSkySafety = undefined; events.focus();
+          window.hyperSkySafety = host; events.focus();
+        }
+        const expected = copy.get(result === 'confirmed' ? 'expired' : 'unconfirmed');
+        assert.equal(nodes['#stopStatus'].textContent, expected, result);
+        assert.match(expected, /Safety → Stop All|안전 → 모두 정지/);
+        assert.equal(nodes['#stopAll'].disabled, false);
+        if (result === 'timeout') [...timers].find(t => t.ms === 2000).fn();
+        if (result === 'reject') reject(new Error());
+        if (result === 'late' || result === 'false') resolve({ stopped: result === 'late' });
+        await pending;
+        assert.equal(nodes['#stopStatus'].textContent, expected);
+        assert.equal(timers.size, 0);
+        assert.equal(calls, 1);
+      }
+    });
+  }
+
+  test(`${lang}: demo decisions cannot survive a restore or a newly attached app`, () => {
+    const { nodes, events, window } = page('#' + lang, Intl, undefined, '?demo');
+    const buttons = () => nodes['#actions'].children;
+    buttons()[0].onclick();
+    const approve = buttons().find(b => b.textContent === copy.get('approve'));
+    events.pagehide(); events.pageshow(); approve.onclick();
+    assert.equal(nodes['#result'].textContent, copy.get('idle'));
+    buttons()[0].onclick();
+    window.hyperSkySafety = {};
+    buttons().find(b => b.textContent === copy.get('approve')).onclick();
+    assert.equal(nodes['#simulation'].hidden, true);
+    assert.equal(buttons().length, 0);
+  });
+
   test(`${lang}: offline stop explains non-delivery and native fallback`, async () => {
     const { nodes } = page('#' + lang);
     const before = nodes['#stopStatus'].textContent;
@@ -236,8 +432,8 @@ for (const lang of ['en', 'ko']) {
       async stopAll(...args) { calls.push(['stop', ...args]); return { stopped: true }; },
     };
     events.hashchange();
-    nodes['#actions'].children[0].onclick();
-    nodes['#actions'].children[0].onclick();
+    assert.equal(nodes['#simulation'].hidden, true);
+    assert.equal(nodes['#actions'].children.length, 0);
     assert.equal(nodes['#stopStatus'].textContent, copy.get('stopIdle'));
     await nodes['#stopAll'].onclick();
     for (const value of ['denied', 'granted', 'revoked']) {
@@ -333,7 +529,7 @@ for (const hash of ['', '#ko']) {
         events.hashchange();
         assert.equal(link(lang)['aria-current'], 'page');
         assert.equal(link(other)['aria-current'], undefined);
-        assert.equal(document.activeElement, active === draft || active === link(other) ? active : nodes['#' + lang]);
+        assert.equal(document.activeElement, active === draft || active === link(other) ? active : link(lang));
         assert.deepEqual([draft.selectionStart, draft.selectionEnd, draft.value], [2, 6, '  계획 A\n👨‍👩‍👧']);
       }
     }

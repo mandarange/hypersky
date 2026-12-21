@@ -13,6 +13,32 @@ const transitions = {
 let state = 'idle';
 let request = {};
 let translate;
+let demo = false;
+let generation = 0;
+
+// A separate local entry point, never a control in the product workspace.
+function wantsDemo() {
+  try { return location.search === '?demo' && window.hyperSkySafety == null; }
+  catch { return false; }
+}
+
+function syncMode() {
+  const next = wantsDemo();
+  if (next !== demo) {
+    invalidateSession();
+    demo = next;
+  }
+  document.querySelector('#composer').hidden = demo;
+  document.querySelector('#simulation').hidden = !demo;
+  for (const key of ['badge', 'scope', 'example']) {
+    document.querySelector('#' + key).textContent = demo ? translate(key) : '';
+  }
+  if (demo) showExample();
+  else {
+    actions.replaceChildren();
+    document.querySelector('#result').textContent = '';
+  }
+}
 
 function showExample(moveFocus = false) {
   const current = request;
@@ -21,8 +47,10 @@ function showExample(moveFocus = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = translate(action);
+    button.setAttribute('aria-label', `${translate('badge')}: ${button.textContent}`);
     button.onclick = () => {
-      if (current !== request) return;
+      if (current !== request || !demo) return;
+      if (!wantsDemo()) { renderSafety(); return; }
       if (action === 'start') request = {};
       else if (!transitions[state]?.[action]) return;
       state = choices[action];
@@ -45,6 +73,19 @@ let stopStatus = 'stopIdle';
 let stopTimer, permissionTimer;
 let stopHost, permissionHost;
 
+function invalidateSession() {
+  generation++;
+  request = {};
+  state = 'idle';
+  clearTimeout(stopTimer);
+  clearTimeout(permissionTimer);
+  permissions = 'permissions';
+  // Losing a reply does not undo the request. Never reuse a prior acknowledgement.
+  if (stopStatus === 'stopping') stopStatus = 'unconfirmed';
+  else if (stopStatus === 'confirmed') stopStatus = 'expired';
+  else if (stopStatus === 'notSent') stopStatus = 'stopIdle';
+}
+
 function bridge(method) {
   try {
     const host = window.hyperSkySafety;
@@ -54,15 +95,23 @@ function bridge(method) {
 }
 
 function renderSafety() {
+  if (demo !== wantsDemo()) syncMode();
   const host = bridge('stopAll');
-  if (stopStatus === 'confirmed' && host !== stopHost) stopStatus = 'expired';
+  if (stopStatus === 'stopping' && !host) invalidateSession();
+  if (host && stopStatus === 'notSent') stopStatus = 'stopIdle';
+  if (stopStatus === 'confirmed' && host !== stopHost) {
+    clearTimeout(stopTimer);
+    stopStatus = 'expired';
+  }
   if (typeof permissions === 'object' && bridge('permissions') !== permissionHost) permissions = 'unavailable';
   const label = value => translate(value === 'denied' ? 'refused' : value);
   document.querySelector('#permissionStatus').textContent = typeof permissions === 'string'
     ? translate(permissions)
     : `${translate('ax')}: ${label(permissions.accessibility)} · ${translate('screen')}: ${label(permissions.screenRecording)}`;
   const offline = stopStatus === 'notSent' ? 'notSent' : 'stop';
-  document.querySelector('#stopStatus').textContent = translate(host ? stopStatus : offline);
+  const alert = document.querySelector('#stopStatus');
+  const text = translate(host ? stopStatus : offline);
+  if (alert.textContent !== text) alert.textContent = text;
   stop.className = host ? 'connected' : '';
   recheck.disabled = permissions === 'checking';
   stop.disabled = stopStatus === 'stopping';
@@ -87,7 +136,9 @@ function exact(reply, fields) {
 }
 
 recheck.onclick = async () => {
+  renderSafety();
   if (recheck.disabled) return;
+  const started = generation;
   clearTimeout(permissionTimer);
   permissionHost = bridge('permissions');
   permissions = 'checking';
@@ -102,6 +153,7 @@ recheck.onclick = async () => {
       }
     }
   } catch { /* No host details in the UI. */ }
+  if (started !== generation) return;
   permissions = next;
   if (typeof next === 'object') {
     permissionTimer = setTimeout(() => {
@@ -113,7 +165,9 @@ recheck.onclick = async () => {
 };
 
 stop.onclick = async () => {
+  renderSafety();
   if (stop.disabled) return;
+  const started = generation;
   clearTimeout(stopTimer);
   stopHost = bridge('stopAll');
   if (!stopHost) {
@@ -128,6 +182,7 @@ stop.onclick = async () => {
     const reply = await bounded(stopHost.stopAll());
     if (exact(reply, ['stopped']) && reply.stopped === true) next = 'confirmed';
   } catch { /* A missing bridge is not a stop acknowledgement. */ }
+  if (started !== generation) return;
   stopStatus = next;
   if (next === 'confirmed') {
     stopTimer = setTimeout(() => {
@@ -143,16 +198,20 @@ function switchLanguage(navigating = false) {
   const section = document.querySelector('#' + lang);
   const message = key => section.querySelector(`[data-key="${key}"]`).textContent;
   translate = message;
+  for (const key of ['workspace', 'prompt', 'local', 'settings', 'modelInfo']) {
+    document.querySelector('#' + key).textContent = message(key);
+  }
+  draft.placeholder = message('hint');
+  document.querySelector('#model').textContent = `${message('model')}: ${message('unknown')}`;
+  document.querySelector('#permissionInfo').textContent = message('access');
+  syncMode();
   section.querySelector('aside').hidden = true; // Static fallback only.
   for (const key of ['mac', 'stopAll', 'recheck', 'renew']) {
     document.querySelector('#' + key).textContent = message(key);
   }
   renderSafety();
   document.querySelector('#safety').hidden = false;
-  document.querySelector('#example').textContent = message('example');
-  document.querySelector('#scope').textContent = message('scope');
-  document.querySelector('#simulation').hidden = false;
-  showExample();
+
   const locale = lang === 'ko' ? 'ko-KR' : 'en-US';
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' });
   const number = new Intl.NumberFormat(locale);
@@ -181,9 +240,28 @@ function switchLanguage(navigating = false) {
   // History traversal may leave focus on the body or the now-hidden section.
   const active = document.activeElement;
   if (navigating && (active === document.body || active === document.querySelector('#' + other))) {
-    section.focus();
+    document.querySelector(`nav a[href="#${lang}"]`).focus({ preventScroll: true });
   }
+  restoreViewport();
+}
+
+// History restoration can scroll after popstate. Reposition after that step.
+function restoreViewport() {
+  window.setTimeout?.(() => window.scrollTo(0, 0), 0);
+}
+
+function restorePage() {
+  renderSafety();
+  restoreViewport();
 }
 
 window.addEventListener('hashchange', () => switchLanguage(true));
+window.addEventListener('popstate', restorePage);
+window.addEventListener('focus', renderSafety);
+window.addEventListener('pagehide', () => {
+  invalidateSession();
+  syncMode();
+  renderSafety();
+});
+window.addEventListener('pageshow', restorePage);
 switchLanguage();
