@@ -18,10 +18,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Run offline worker tests
-        run: python3 -m unittest discover -s tests -p 'synthetic_worker_test.py' -v
-      - name: Compile worker without bytecode artifacts
-        run: python3 -B -m py_compile tools/synthetic_worker.py tests/synthetic_worker_test.py
-      - name: Remove compile artifacts
-        run: find tools tests -type f -name '*.pyc' -delete
+        run: python3 -IB -m unittest discover -s tests -p 'synthetic_worker_test.py' -v
+      - name: Compile outside the checkout
+        run: python3 -I -X "pycache_prefix=$RUNNER_TEMP/worker-cache" -m py_compile tools/synthetic_worker.py tests/synthetic_worker_test.py
       - name: Confirm no bytecode was added
         run: test -z "$(find tools tests -type f -name '*.pyc' -print -quit)"

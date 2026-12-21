@@ -26,16 +26,8 @@ PROPOSALS = {
 }
 
 
-def fail(message: str) -> int:
-    # Deliberately stderr only. Rust must treat all non-zero exits as no proposal.
-    sys.stderr.write(message + "\n")
-    return 2
-
-
-def read_frame() -> bytes | None:
+def read_frame() -> bytes:
     header = sys.stdin.buffer.read(4)
-    if header == b"":
-        return None
     if len(header) != 4:
         raise ValueError("truncated length")
     size = struct.unpack(">I", header)[0]
@@ -67,36 +59,37 @@ def parse_object(payload: bytes) -> dict[str, object]:
 
 
 def positive_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+    return type(value) is int and 0 < value < 2**64
 
 
-def validate(request: dict[str, object]) -> None:
-    if request["version"] != VERSION:
+def validate(request: dict[str, object]) -> str:
+    if not positive_int(request["version"]) or request["version"] != VERSION:
         raise ValueError("unsupported version")
     for field in ("session", "generation", "request_id", "attempt", "preview", "observation", "deadline_ms"):
         if not positive_int(request[field]):
             raise ValueError("invalid numeric field")
-    if request["role"] not in ROLES or request["model"] not in MODELS:
+    role, model = request["role"], request["model"]
+    if not isinstance(role, str) or not isinstance(model, str):
+        raise ValueError("invalid role or model type")
+    if role not in ROLES or model not in MODELS:
         raise ValueError("unsupported role or model")
+    return PROPOSALS[(role, model)]
 
 
 def main() -> int:
     try:
-        payload = read_frame()
-        if payload is None:
-            return 0
-        request = parse_object(payload)
-        validate(request)
+        request = parse_object(read_frame())
         response = dict(request)
-        response["proposal"] = PROPOSALS[(request["role"], request["model"])]
+        response["proposal"] = validate(request)
         encoded = json.dumps(response, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
         if len(encoded) > MAX_FRAME:
-            return fail("response too large")
+            return 2
         sys.stdout.buffer.write(struct.pack(">I", len(encoded)) + encoded)
         sys.stdout.buffer.flush()
         return 0
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError) as error:
-        return fail(str(error))
+    except (ValueError, RecursionError, OSError):
+        # Never expose parser diagnostics or untrusted input.
+        return 2
 
 
 if __name__ == "__main__":
