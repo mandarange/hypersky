@@ -34,7 +34,7 @@ jobs:
           git rev-parse HEAD:.github/workflows/discovery.yml
           test -z "$(git status --porcelain)"
           test ! -e .cargo
-          test "$(git rev-parse HEAD:crates)" = b20af75c843f29339b2af256c68fdbf145d5ee30
+          test "$(git rev-parse HEAD:crates)" = 5fa2507c59e8a6ffaf1d83b02e1af7b6fd47dcbb
           test "$(git rev-parse HEAD:apps/desktop)" = 15c0152573f06a01c58856dc66b733860db035e0
           shasum -a 256 -c tests/s07/pins
       - name: Validate synthetic cases and reject mutations
@@ -281,4 +281,15 @@ jobs:
           cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
           cargo build --workspace --locked --target aarch64-apple-darwin
           python3 -I tests/s07/controls.py
+      - name: Test standalone synthetic modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_module() {
+            local dir="$1" expected="$2"
+            (cd "crates/$dir"; cargo fmt --all -- --check; cargo clippy --offline --locked --all-targets -- -D warnings; cargo test --offline --locked -- --test-threads=1 | tee "/tmp/$dir-test.log")
+            test "$(grep -c '^test .* \.\.\. ok$' "/tmp/$dir-test.log")" = "$expected"
+          }
+          run_module restart-lock 80
+          run_module input-target 73
       - *identity
