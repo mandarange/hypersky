@@ -47,7 +47,11 @@ jobs:
           git diff --exit-code HEAD -- Cargo.lock
           sh scripts/smoke.sh
           python3 -I -S -O tests/discovery/check.py
-          node --test tests/frontend/web-i18n.test.mjs
+          for name in web-i18n agent-cursors command-intake; do
+            node --test --test-reporter=tap "tests/frontend/$name.test.mjs" | tee "$RUNNER_TEMP/web-tests.log"
+            # A file without tests counts as one passed test, so ask for two.
+            grep -Eq '^# pass ([2-9]|[1-9][0-9]+)$' "$RUNNER_TEMP/web-tests.log"
+          done
           cargo test --workspace --locked
 
       - name: Verify pinned Tauri CLI and bundle without signing

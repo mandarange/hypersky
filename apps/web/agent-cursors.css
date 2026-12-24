@@ -1,0 +1,68 @@
+/* The six colours of the automatic cursors. o1 and o2 are the two outlines; o1 is also the text on a tag. */
+.agent-cursors {
+  --o1: #ffffff; --o2: #0b1725;
+  --blue: #0b2fa8; --teal: #0f6b75; --violet: #7a48ca; --olive: #6e6600; --magenta: #6b1f69; --slate: #2a3340;
+}
+@media (prefers-color-scheme: dark) {
+  .agent-cursors {
+    --o1: #0b1725; --o2: #ffffff;
+    --blue: #3fa9ff; --teal: #5fe6e6; --violet: #bdb4ff; --olive: #c9dc3c; --magenta: #e382d4; --slate: #ecf3fa;
+  }
+}
+
+/* The stop button, approvals and warnings need a z-index above this layer. */
+.agent-cursors { position: fixed; inset: 0; z-index: 1; overflow: hidden; isolation: isolate; contain: strict; color-scheme: light dark; -webkit-user-select: none; user-select: none; }
+.agent-cursors, .agent-cursors * { pointer-events: none; }
+.agent-cursors [data-color="blue"] { --id: var(--blue); }
+.agent-cursors [data-color="teal"] { --id: var(--teal); }
+.agent-cursors [data-color="violet"] { --id: var(--violet); }
+.agent-cursors [data-color="olive"] { --id: var(--olive); }
+.agent-cursors [data-color="magenta"] { --id: var(--magenta); }
+.agent-cursors [data-color="slate"] { --id: var(--slate); }
+
+.agent-cursor, .agent-cursor-line, .agent-cursor-body, .agent-cursor-tag { position: absolute; left: 0; top: 0; }
+.agent-cursor[hidden], .agent-cursor-line[hidden] { display: none; }
+.agent-cursor-line { height: 1.5px; margin-top: -.75px; transform-origin: 0 50%; background: var(--id); box-shadow: 0 0 0 1.25px var(--o1); }
+
+.agent-cursor-body { display: block; overflow: visible; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.agent-cursor-body .outer { stroke: var(--o2); stroke-width: 9; }
+.agent-cursor-body .inner { stroke: var(--o1); stroke-width: 7; fill: var(--o1); }
+.agent-cursor-body .ring { stroke: var(--id); stroke-width: 3; }
+.agent-cursor-body .ring.full { fill: var(--id); }
+.agent-cursor-body .mark { stroke: var(--id); stroke-width: 2.2; }
+.agent-cursor-body .dot { fill: var(--id); }
+.agent-cursor-body .dot.full { fill: var(--o1); }
+
+/* The tag keeps its full room. The name sits at the end that is next to the cursor (--side: 0 left, 1 right). */
+.agent-cursor-tag { width: 176px; height: 44px; font: 600 13px/18px system-ui, sans-serif; letter-spacing: 0; }
+/* Larger app text. The sizes are the same as in agent-cursors.js. */
+.agent-cursor-tag[data-size="medium"] { width: 244px; height: 62px; font-size: 19.5px; line-height: 27px; }
+.agent-cursor-tag[data-size="narrow"] { width: 172px; height: 89px; font-size: 19.5px; line-height: 27px; }
+.agent-cursor-tag[data-size="large"] { width: 312px; height: 80px; font-size: 26px; line-height: 36px; }
+.agent-cursor-tag[data-size="narrow"] .agent-cursor-state { display: block; }
+.agent-cursor-name {
+  position: absolute; top: 50%; left: calc(6px + var(--side) * (100% - 12px)); transform: translate(calc(var(--side) * -100%), -50%);
+  box-sizing: border-box; min-height: 26px; padding: 4px 8px; border-radius: 3px; white-space: nowrap;
+  background: var(--id); color: var(--o1); box-shadow: 0 0 0 1px var(--o1), 0 0 0 2px var(--o2);
+}
+.agent-cursor-more { display: block; }
+.agent-cursor-more:empty { display: none; }
+/* The tail is a turned square: the half outside the name with outlines, then the whole without them to hide the seam. */
+.agent-cursor-name::before, .agent-cursor-name::after {
+  content: ''; position: absolute; top: calc(50% - 4px); width: 8px; height: 8px; transform: rotate(45deg); background: var(--id);
+}
+.agent-cursor-name::before { box-shadow: 0 0 0 1px var(--o1), 0 0 0 2px var(--o2); }
+[data-tail="left"] .agent-cursor-name::before { left: -4px; clip-path: polygon(-4px -4px, -4px 12px, 12px 12px); }
+[data-tail="right"] .agent-cursor-name::before { right: -4px; clip-path: polygon(-4px -4px, 12px -4px, 12px 12px); }
+[data-tail="left"] .agent-cursor-name::after { left: -4px; }
+[data-tail="right"] .agent-cursor-name::after { right: -4px; }
+[data-tail="none"] .agent-cursor-name::before, [data-tail="none"] .agent-cursor-name::after { display: none; }
+
+/* High contrast: the alias, the shape and the words tell the cursors apart, not the colour. */
+@media (forced-colors: active), (prefers-contrast: more) {
+  .agent-cursors { forced-color-adjust: none; --o1: Canvas; --o2: CanvasText; }
+  .agent-cursors [data-color] { --id: CanvasText; }
+  .agent-cursor-name { background: Canvas; color: CanvasText; box-shadow: 0 0 0 2px CanvasText; }
+  .agent-cursor-name::before { box-shadow: none; }
+  .agent-cursor-name::after { display: none; }
+}
