@@ -1,0 +1,76 @@
+name: Native macOS modules
+
+# Builds and tests with fakes only. It never captures a screen, asks for a permission or sends input.
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Record the toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustc -Vv
+          cargo -V
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/native-target" >> "$GITHUB_ENV"
+      - name: Prove the source rules, then apply them
+        run: |
+          python3 -I ci/check.py --self-test
+          python3 -I ci/check.py
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo build --workspace --locked
+      - name: Check the names and texts in the built libraries
+        run: |
+          set -euo pipefail
+          cargo metadata --locked --no-deps --format-version 1 |
+            python3 -Ic 'import json,sys; [print(t["name"].replace("-","_")) for p in json.load(sys.stdin)["packages"] for t in p["targets"] if t["kind"]==["lib"]]' > "$RUNNER_TEMP/libs"
+          test -s "$RUNNER_TEMP/libs"
+          python3 -I ci/check.py --objects $(sed "s|.*|$CARGO_TARGET_DIR/debug/lib&.rlib|" "$RUNNER_TEMP/libs")
+      - name: Run the tests and compare each target with its numbers
+        run: |
+          set -euo pipefail
+          python3 -I ci/counts.py --self-test
+          # Cargo names the targets on stderr.
+          cargo test --workspace --locked 2>&1 | tee "$RUNNER_TEMP/native-tests.log"
+          # Target, source, passed, ignored. A pull request that adds tests changes the numbers with them.
+          python3 -I ci/counts.py "$RUNNER_TEMP/native-tests.log" <<'TABLE'
+          asked_nobody tests/asked_nobody.rs 1 0
+          asked_once tests/asked_once.rs 1 0
+          asked_once_and_stopped tests/asked_once_and_stopped.rs 1 0
+          mac_capture doc 0 0
+          mac_capture src/lib.rs 66 0
+          os_control doc 2 0
+          os_control src/lib.rs 321 0
+          TABLE
+      - name: Check that a program with the capture links ScreenCaptureKit only weakly, and start it on this machine
+        run: |
+          set -euo pipefail
+          cargo rustc -p mac-capture --lib --profile test --locked --message-format=json -- \
+            -C link-arg=-Wl,-weak_framework,ScreenCaptureKit > "$RUNNER_TEMP/weak.json"
+          program=$(python3 -Ic 'import json,sys; [print(m["executable"]) for m in map(json.loads, sys.stdin) if m.get("executable")]' < "$RUNNER_TEMP/weak.json")
+          test -x "$program"
+          python3 -I ci/check.py --programs "$program"
+          "$program"
+      - name: Confirm that nothing in the checkout changed
+        run: test -z "$(git status --porcelain)"
