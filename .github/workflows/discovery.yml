@@ -42,7 +42,10 @@ jobs:
       - name: Test Rust mock supervisor
         run: cargo test --locked -p hypersky-mock
       - name: Test web localization contract
-        run: node --test tests/frontend/web-i18n.test.mjs
+        run: |
+          set -euo pipefail
+          python3 -I tests/frontend/check.py --self-test
+          python3 -I tests/frontend/check.py
 
       - *identity
 

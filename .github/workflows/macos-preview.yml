@@ -47,7 +47,8 @@ jobs:
           git diff --exit-code HEAD -- Cargo.lock
           sh scripts/smoke.sh
           python3 -I -S -O tests/discovery/check.py
-          node --test tests/frontend/web-i18n.test.mjs
+          python3 -I tests/frontend/check.py --self-test
+          python3 -I tests/frontend/check.py
           cargo test --workspace --locked
 
       - name: Verify pinned Tauri CLI and bundle without signing
